@@ -1,0 +1,43 @@
+{
+  "schema": 2,
+  "measurement": {
+    "method": "mpv-output-trace-v2",
+    "mode": "native-display",
+    "output_resolution": "2560x1440",
+    "display_hz": 240.001,
+    "native_kernels": true
+  },
+  "id": "ca631529-6a4a-40c6-b61c-7d88dad9c52e",
+  "submitted_at": "2026-11-28T18:23:23.836Z",
+  "app_version": "3.12.6",
+  "backend": "TensorRT",
+  "gpu": "NVIDIA GeForce RTX 5070 Ti",
+  "vram_mb": 16303,
+  "gpu_power_w": 300,
+  "cpu": "AMD Ryzen 7 9700X 8-Core Processor",
+  "cpu_mhz": 3800,
+  "cpu_cores": 8,
+  "cpu_threads": 16,
+  "ram_mb": 31862,
+  "ram_speed_mhz": 6000,
+  "os": "Microsoft Windows 10.0.26300",
+  "driver": "32.0.16.2101",
+  "results": {
+    "Balanced": {
+      "480x360": 460.44,
+      "640x480": 357.5,
+      "768x576": 297.32,
+      "1280x720": 218.88,
+      "1920x1080": 104.11
+    },
+    "Performance": {
+      "480x360": 587.59,
+      "640x480": 494.59,
+      "768x576": 436.87,
+      "1280x720": 353.42,
+      "1920x1080": 195.18
+    }
+  },
+  "submitted_by": "Slava_vas",
+  "note": "PC, undervolted GPU and CPU."
+}
