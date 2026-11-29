@@ -330,6 +330,151 @@ mp.register_script_message("register", function(kind)
         end)
 end)
 
+-- ---- menu shortcuts --------------------------------------------------------------------------------
+
+-- select.lua fills the menu's shortcut column with raw key names joined by bare commas
+-- ("p,SPACE", "f,MBTN_LEFT_DBL"). Rewrite them for people: keyboard keys only (menus list
+-- keyboard shortcuts; mouse gestures would only widen the column), readable names, ", " between
+-- them, shortest first. Done when the menu opens, not whenever menu-data changes: select.lua
+-- rewrites menu-data from its own thread on every state change, and a rewrite racing it could
+-- put back a menu with a stale checkmark. Nothing changes the menu while it is being opened.
+local key_names = {
+    SPACE = "Space", ENTER = "Enter", ESC = "Esc", TAB = "Tab", BS = "Backspace", DEL = "Del",
+    INS = "Ins", HOME = "Home", END = "End", PGUP = "PgUp", PGDWN = "PgDn", LEFT = "Left",
+    RIGHT = "Right", UP = "Up", DOWN = "Down", SHARP = "#", PRINT = "PrtScn",
+    MENU = "Menu", IDEOGRAPHIC_SPACE = "Space",
+}
+
+-- One mpv key name ("Ctrl+KP4", "P", "MBTN_LEFT_DBL") as shown in a menu, or nil to leave it out.
+local function pretty_single_key(key)
+    local mods, base = key:match("^(.*%+)(.+)$")
+    if not base then
+        mods, base = "", key
+    end
+    if base:match("^MBTN_") or base:match("^WHEEL_") or base:match("^MOUSE_") then
+        return nil
+    end
+    local kp = base:match("^KP(%d)$")
+    if kp then
+        base = "Num " .. kp
+    elseif key_names[base] then
+        base = key_names[base]
+    elseif base:match("^%a$") then
+        -- mpv writes Shift+letter as the capital letter
+        if base:match("%u") and not mods:find("Shift+", 1, true) then
+            mods = mods .. "Shift+"
+        end
+        base = base:upper()
+    end
+    return mods .. base
+end
+
+-- A key or a key sequence (mpv's "g-h": G, then H) as shown in a menu: "G H". A "-" is a key of
+-- its own at the start, at the end, or after a modifier's "+".
+local function pretty_key(key)
+    local parts, cur = {}, ""
+    for c in key:gmatch(".") do
+        if c == "-" and cur ~= "" and cur:sub(-1) ~= "+" then
+            parts[#parts + 1] = cur
+            cur = ""
+        else
+            cur = cur .. c
+        end
+    end
+    parts[#parts + 1] = cur
+    if #parts == 1 or parts[#parts] == "" then
+        return pretty_single_key(key)
+    end
+    local shown = {}
+    for _, part in ipairs(parts) do
+        local name = pretty_single_key(part)
+        if not name then
+            return nil
+        end
+        shown[#shown + 1] = name
+    end
+    return table.concat(shown, " ")
+end
+
+-- select.lua's "a,b,Ctrl+," back into keys: a comma is a separator unless it is a key itself
+-- (at the start, right after a separator, or after a modifier's "+").
+local function split_keys(text)
+    local keys, cur = {}, ""
+    for c in text:gmatch(".") do
+        if c == "," and cur ~= "" and cur:sub(-1) ~= "+" then
+            keys[#keys + 1] = cur
+            cur = ""
+        else
+            cur = cur .. c
+        end
+    end
+    if cur ~= "" then
+        keys[#keys + 1] = cur
+    end
+    return keys
+end
+
+local function pretty_shortcut(text)
+    -- Only key lists: chapter times ("01:23") and "3 more" stay as they are.
+    if text == "" or text:find(" ", 1, true) or text:match("^%d+:%d%d") then
+        return text
+    end
+    local shown, seen = {}, {}
+    for _, key in ipairs(split_keys(text)) do
+        local name = pretty_key(key)
+        if name and not seen[name] then
+            seen[name] = true
+            shown[#shown + 1] = name
+        end
+    end
+    table.sort(shown, function(a, b)
+        if #a ~= #b then
+            return #a < #b
+        end
+        return a < b
+    end)
+    return table.concat(shown, ", ")
+end
+
+-- Items this script already rewrote carry `animejanai_keys` and are left alone (a rewritten "L"
+-- would otherwise read as mpv's Shift+L). select.lua always writes from its own copy, which never
+-- has the marker.
+local function tidy_shortcuts(items)
+    local changed = false
+    for _, item in ipairs(items or {}) do
+        if type(item.shortcut) == "string" and not item.animejanai_keys then
+            local pretty = pretty_shortcut(item.shortcut)
+            if pretty ~= item.shortcut then
+                item.shortcut = pretty
+                item.animejanai_keys = true
+                changed = true
+            end
+        end
+        if item.submenu and tidy_shortcuts(item.submenu) then
+            changed = true
+        end
+    end
+    return changed
+end
+
+local function tidy_menu()
+    local data = mp.get_property_native("menu-data")
+    if type(data) == "table" and tidy_shortcuts(data) then
+        mp.set_property_native("menu-data", data)
+    end
+end
+
+local function open_menu()
+    tidy_menu()
+    mp.command("script-binding select/context-menu")
+end
+
+-- The keys mpv opens its menu with by default; a binding in the user's input.conf still wins.
+mp.add_key_binding("MBTN_RIGHT", "context-menu", open_menu)
+mp.add_key_binding("MENU", "context-menu-menu-key", open_menu)
+mp.add_key_binding("Shift+F10", "context-menu-shift-f10", open_menu)
+mp.register_script_message("tidy-menu", tidy_menu)
+
 -- ---- remembered state -----------------------------------------------------------------------------
 
 local function read_state()
