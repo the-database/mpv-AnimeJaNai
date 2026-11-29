@@ -11,6 +11,11 @@
 --   register video|audio|image|unreg|path|unpath            file associations and PATH (the launcher's
 --                                                             --register / --unregister)
 --
+-- menu.conf (next to this file) is the right-click menu, in mpv's format: title, command and
+-- optional checked=/disabled=/hidden= conditions, separated by tabs; a tab-indented line is in the
+-- submenu above it. It has no comment syntax: every line is a menu item. A command shows its key
+-- when it is identical to a binding's command in input-animejanai.conf, so keep the two in step.
+--
 -- Also remembers volume, mute, audio device and the window's size and position (position on
 -- Windows only: mpv has no window-position property) in ~~/animejanai-ui-state.json, importing
 -- them once from mpv.net's settings.xml.
