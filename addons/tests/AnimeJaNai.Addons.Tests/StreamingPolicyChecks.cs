@@ -60,8 +60,11 @@ internal static partial class Checks
             var state = NativeProcessingEvidence.Parse("AJN_STREAM_V1 active DirectML 1002 1920 1080 3840 2160 0 24.000000\n");
             True(state?["actualBackend"]?.GetValue<string>() == "DirectML" && state["outputWidth"]!.GetValue<int>() == 3840);
             True(NativeProcessingEvidence.Parse("AJN_STREAM_V1 active https://private 1002 1920 1080 3840 2160 0 24") is null);
-            string area = Area(); File.WriteAllText(Path.Combine(area, "inference.log"), "private source /secret\n1. Applied Model: safe_model;    New Video Resolution: 3840x2160\n2. Applied Model: C:/private/model;\n");
+            string area = Area(); File.WriteAllText(Path.Combine(area, "inference.log"), "private source /secret\n1. Applied Model: safe_model;    New Video Resolution: 3840x2160\n   native kernels: 18 kernels, 64 ch\n2. Applied Model: C:/private/model;\n");
             var models = NativeProcessingEvidence.Models(area); True(models.Count == 1 && models[0]!.GetValue<string>() == "safe_model");
+            // aji v0.33.0 and older: the native-kernels outcome was a numbered step of its own
+            File.WriteAllText(Path.Combine(area, "inference.log"), "1. Native kernels: safe_model (18 kernels, 64 ch)\n2. Applied Model: safe_model;    New Video Resolution: 3840x2160\n");
+            models = NativeProcessingEvidence.Models(area); True(models.Count == 1 && models[0]!.GetValue<string>() == "safe_model");
         });
     }
 }
