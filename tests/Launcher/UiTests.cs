@@ -176,8 +176,9 @@ sealed partial class WindowsTests
         string? clip = ipc.TryGet("clipboard/text")?.GetValue<string>();
         if (clip is not null && ipc.TrySend("set_property", "clipboard/text", "av://lavfi:testsrc=d=600:r=7"))
         {
+            WaitFor(() => ipc.TryGet("clipboard/text")?.GetValue<string>() == "av://lavfi:testsrc=d=600:r=7");
             ipc.Send("script-message-to", "animejanai_ui", "open-clipboard");
-            Check(WaitFor(() => Filenames(ipc) == "av://lavfi:testsrc=d=600:r=7"), "open-clipboard loads the URL on the clipboard");
+            Check(WaitFor(() => Filenames(ipc) == "av://lavfi:testsrc=d=600:r=7"), $"open-clipboard loads the URL on the clipboard ({Filenames(ipc)}; {LastMessage(ipc)}; clipboard {ipc.TryGet("clipboard/text")})");
             ipc.TrySend("set_property", "clipboard/text", clip);
         }
         else
