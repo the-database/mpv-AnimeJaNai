@@ -25,6 +25,8 @@
     <!-- Native AOT compiler and runtime pack: pinned past the 10.0.0-10.0.13 advisory
          (GHSA-p3jp-9v83-76w9) instead of whatever the installed SDK bundles. -->
     <RuntimeFrameworkVersion>10.0.15</RuntimeFrameworkVersion>
+    <!-- Windows: DPI awareness and Common Controls 6 (a sharp, current file dialog). -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>

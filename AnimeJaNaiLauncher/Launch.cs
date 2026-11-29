@@ -110,6 +110,10 @@ static partial class Launch
         if (gui)
         {
             a.Add("--player-operation-mode=pseudo-gui");
+            // Create the window before the file is opened instead of after: it shows ~200 ms
+            // sooner (measured 470 vs 700 ms to a visible window on Windows/Vulkan), playback
+            // starts no later. pseudo-gui alone sets force-window=yes.
+            a.Add("--force-window=immediate");
         }
         a.AddRange(req.PlayerArgs);
         return a;
