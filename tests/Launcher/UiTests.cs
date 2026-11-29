@@ -223,6 +223,36 @@ sealed partial class WindowsTests
         Check(stray.Count == 0, $"no stray menu items ({string.Join(", ", stray.Take(3))})");
         Check(missing.Count == 0 && expected.Count > 100, $"menu-data matches menu.conf: {expected.Count} commands ({string.Join(", ", missing.Take(5))})");
 
+        // Shortcuts as people read them (mpv's default bindings in this scratch config).
+        var shortcuts = new Dictionary<string, string>();
+        void Keys(JsonArray items, string prefix)
+        {
+            foreach (var it in items)
+            {
+                string title = prefix + (it?["title"]?.GetValue<string>() ?? "");
+                if (it?["shortcut"]?.GetValue<string>() is { } sc) shortcuts.TryAdd(title, sc);
+                if (it?["submenu"] is JsonArray sub) Keys(sub, title + " > ");
+            }
+        }
+        // The interface tidies the shortcuts when the menu opens (tidy-menu is that step alone).
+        ipc.Send("script-message-to", "animejanai_ui", "tidy-menu");
+        WaitFor(() => { shortcuts.Clear(); Keys(Data()!.AsArray(), ""); return shortcuts.GetValueOrDefault("Play/Pause") == "P, Space"; }, 3000);
+        Check(shortcuts.GetValueOrDefault("Play/Pause") == "P, Space", $"Play/Pause shortcut reads \"P, Space\" ({shortcuts.GetValueOrDefault("Play/Pause")})");
+        Check(shortcuts.GetValueOrDefault("Toggle Fullscreen") == "F", $"double-click left out of Toggle Fullscreen ({shortcuts.GetValueOrDefault("Toggle Fullscreen")})");
+        // mpv binds l (A-B loop) and L (Shift+L, loop file): the two must stay apart.
+        Check(shortcuts.GetValueOrDefault("Tools > Toggle infinite file looping") == "Shift+L", $"loop-file shows Shift+L ({shortcuts.GetValueOrDefault("Tools > Toggle infinite file looping")})");
+        Check(shortcuts.GetValueOrDefault("Tools > Set/clear A-B loop points") == "L", $"A-B loop shows L ({shortcuts.GetValueOrDefault("Tools > Set/clear A-B loop points")})");
+        Check(shortcuts.GetValueOrDefault("Open > Recent") == "G H", $"key sequence g-h reads \"G H\" ({shortcuts.GetValueOrDefault("Open > Recent")})");
+        Check(shortcuts.GetValueOrDefault("Exit") == "Q, Ctrl+W", $"Exit reads \"Q, Ctrl+W\" ({shortcuts.GetValueOrDefault("Exit")})");
+        var raw = shortcuts.Where(kv => kv.Value.Contains("MBTN") || System.Text.RegularExpressions.Regex.IsMatch(kv.Value, ",[^ ]")).Select(kv => $"{kv.Key}={kv.Value}").ToList();
+        Check(raw.Count == 0, $"no mouse buttons or bare commas in shortcuts ({string.Join("; ", raw.Take(3))})");
+        ipc.Send("script-message-to", "animejanai_ui", "tidy-menu");
+        Thread.Sleep(300);
+        shortcuts.Clear(); Keys(Data()!.AsArray(), "");
+        Check(shortcuts.GetValueOrDefault("Toggle Fullscreen") == "F", "tidying twice changes nothing (F not re-read as Shift+F)");
+        var bound = ipc.Get("input-bindings")!.AsArray().Where(b => b!["key"]!.GetValue<string>() == "MBTN_RIGHT").Select(b => b!["cmd"]!.GetValue<string>()).ToList();
+        Check(bound.Any(c => c.Contains("animejanai_ui/context-menu")), $"right-click opens the menu through the interface ({string.Join(" | ", bound)})");
+
         string State(string path)
         {
             actual.Clear();
@@ -237,7 +267,7 @@ sealed partial class WindowsTests
         Check(WaitFor(() => State("View > Toggle On Top").Contains("checked")), "On Top checked after turning it on");
         ipc.Send("set_property", "ontop", false);
         ipc.Send("set_property", "loop-file", "inf");
-        Check(WaitFor(() => State("Tools > Toggle infinite file looping").Contains("checked")), "loop toggle checked with loop-file=inf");
+        Check(WaitFor(() => State("Tools > Toggle infinite file looping").Contains("checked")), $"loop toggle checked with loop-file=inf (state {State("Tools > Toggle infinite file looping")}, loop-file {ipc.TryGet("loop-file")})");
     }
 
     /// "A > B" path -> command, for menu.conf items that run a command.
