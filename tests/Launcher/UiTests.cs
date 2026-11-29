@@ -218,6 +218,9 @@ sealed partial class WindowsTests
         JsonNode? Data() => ipc.Get("menu-data");
         Walk(Data()!.AsArray(), "");
         var missing = expected.Where(e => !actual.TryGetValue(e.Key, out var a) || a.Cmd != e.Value).Select(e => e.Key).ToList();
+        // menu.conf has no comments: every line of it is a menu item, so nothing may start with "#".
+        var stray = actual.Keys.Where(k => k.StartsWith('#') || k.Contains(" > #")).ToList();
+        Check(stray.Count == 0, $"no stray menu items ({string.Join(", ", stray.Take(3))})");
         Check(missing.Count == 0 && expected.Count > 100, $"menu-data matches menu.conf: {expected.Count} commands ({string.Join(", ", missing.Take(5))})");
 
         string State(string path)
