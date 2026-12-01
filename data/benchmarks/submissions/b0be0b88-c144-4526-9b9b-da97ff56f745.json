@@ -1,0 +1,43 @@
+{
+  "schema": 2,
+  "measurement": {
+    "method": "mpv-output-trace-v2",
+    "mode": "native-display",
+    "output_resolution": "3840x2160",
+    "display_hz": 120,
+    "native_kernels": true
+  },
+  "id": "b0be0b88-c144-4526-9b9b-da97ff56f745",
+  "submitted_at": "2026-11-30T20:12:21.902Z",
+  "app_version": "3.12.6",
+  "backend": "TensorRT",
+  "gpu": "NVIDIA GeForce RTX 5080",
+  "vram_mb": 16303,
+  "gpu_power_w": 650,
+  "cpu": "AMD Ryzen 7 9700X 8-Core Processor",
+  "cpu_mhz": 3800,
+  "cpu_cores": 8,
+  "cpu_threads": 16,
+  "ram_mb": 64135,
+  "ram_speed_mhz": 6000,
+  "os": "Microsoft Windows 10.0.26200",
+  "driver": "32.0.16.2101",
+  "results": {
+    "Balanced": {
+      "480x360": 515.53,
+      "640x480": 448.09,
+      "768x576": 385.24,
+      "1280x720": 258.73,
+      "1920x1080": 154.86
+    },
+    "Performance": {
+      "480x360": 608.6,
+      "640x480": 561.45,
+      "768x576": 522.79,
+      "1280x720": 389.74,
+      "1920x1080": 287.7
+    }
+  },
+  "submitted_by": "",
+  "note": ""
+}
