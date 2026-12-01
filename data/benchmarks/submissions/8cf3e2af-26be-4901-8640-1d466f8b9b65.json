@@ -1,0 +1,43 @@
+{
+  "schema": 2,
+  "measurement": {
+    "method": "mpv-output-trace-v2",
+    "mode": "native-display",
+    "output_resolution": "3840x2160",
+    "display_hz": 179.977,
+    "native_kernels": true
+  },
+  "id": "8cf3e2af-26be-4901-8640-1d466f8b9b65",
+  "submitted_at": "2026-11-30T03:10:21.972Z",
+  "app_version": "3.12.6",
+  "backend": "TensorRT",
+  "gpu": "NVIDIA GeForce RTX 5080",
+  "vram_mb": 16303,
+  "gpu_power_w": 360,
+  "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+  "cpu_mhz": 4700,
+  "cpu_cores": 8,
+  "cpu_threads": 16,
+  "ram_mb": 31941,
+  "ram_speed_mhz": 6000,
+  "os": "Microsoft Windows 10.0.26200",
+  "driver": "32.0.16.1074",
+  "results": {
+    "Balanced": {
+      "480x360": 382.57,
+      "640x480": 332.86,
+      "768x576": 292.52,
+      "1280x720": 213.5,
+      "1920x1080": 134.15
+    },
+    "Performance": {
+      "480x360": 431.52,
+      "640x480": 405.49,
+      "768x576": 376.97,
+      "1280x720": 286.39,
+      "1920x1080": 217.83
+    }
+  },
+  "submitted_by": "Bradjy",
+  "note": "This test was done in a 7L PC with an undervolted CPU and GPU. Pretty cool ngl"
+}
