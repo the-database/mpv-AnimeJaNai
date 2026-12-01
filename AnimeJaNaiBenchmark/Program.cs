@@ -175,11 +175,15 @@ try
                 string[] statsLines = File.Exists(modelLog) ? File.ReadAllLines(modelLog) : Array.Empty<string>();
                 string? sampleGpu = statsLines
                     .FirstOrDefault(l => l.StartsWith("GPU: ", StringComparison.Ordinal))?[5..].Trim();
-                // Each model step says "Native kernels: <model>" or "Native kernels not used for <model>"
-                // (aji v0.29.0+); a TensorRT run whose log has neither ran TensorRT engines.
+                // Each model step says whether the native kernels ran it (aji v0.29.0+); a TensorRT run
+                // whose log says neither ran TensorRT engines. After aji v0.33.0 that is a line under the
+                // step ("   native kernels: <what>", "   TensorRT (native kernels not used: <why>)");
+                // up to it, a step of its own ("2. Native kernels: <model> (<what>)",
+                // "2. Native kernels not used for <model>: <why>; using TensorRT").
                 if (tensorRt && statsLines.Length > 0)
-                    nativeSamples.Add(statsLines.Any(l => l.Contains(". Native kernels: ", StringComparison.Ordinal)) &&
-                        !statsLines.Any(l => l.Contains("Native kernels not used for ", StringComparison.Ordinal)));
+                    nativeSamples.Add(statsLines.Any(l => l.Contains(". Native kernels: ", StringComparison.Ordinal) ||
+                                                          l.StartsWith("   native kernels: ", StringComparison.Ordinal)) &&
+                        !statsLines.Any(l => l.Contains("native kernels not used", StringComparison.OrdinalIgnoreCase)));
                 if (gpu != null && sampleGpu != null && sampleGpu != gpu)
                     throw new InvalidDataException($"The GPU changed from {gpu} to {sampleGpu}.");
                 gpu ??= sampleGpu;
