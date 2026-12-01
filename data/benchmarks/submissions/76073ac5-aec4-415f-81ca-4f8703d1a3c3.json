@@ -1,0 +1,42 @@
+{
+  "schema": 2,
+  "measurement": {
+    "method": "mpv-output-trace-v2",
+    "mode": "native-display",
+    "output_resolution": "2560x1600",
+    "display_hz": 120,
+    "native_kernels": true
+  },
+  "id": "76073ac5-aec4-415f-81ca-4f8703d1a3c3",
+  "submitted_at": "2026-12-01T18:41:52.391Z",
+  "app_version": "3.12.6",
+  "backend": "TensorRT",
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "vram_mb": 8188,
+  "cpu": "13th Gen Intel(R) Core(TM) i5-13500HX",
+  "cpu_mhz": 2500,
+  "cpu_cores": 6,
+  "cpu_threads": 12,
+  "ram_mb": 65344,
+  "ram_speed_mhz": 4800,
+  "os": "Microsoft Windows 10.0.26100",
+  "driver": "32.0.16.1088",
+  "results": {
+    "Balanced": {
+      "480x360": 174.53,
+      "640x480": 128,
+      "768x576": 108.03,
+      "1280x720": 76.84,
+      "1920x1080": 36.25
+    },
+    "Performance": {
+      "480x360": 223.92,
+      "640x480": 188.42,
+      "768x576": 164.59,
+      "1280x720": 130.47,
+      "1920x1080": 65.74
+    }
+  },
+  "submitted_by": "",
+  "note": ""
+}
