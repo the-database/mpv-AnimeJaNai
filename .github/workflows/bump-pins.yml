@@ -41,7 +41,7 @@ jobs:
           TOKEN: ${{ secrets.JANAI_BUMP_TOKEN }}
         run: '[ -n "$TOKEN" ] || { echo "::error::Add the JANAI_BUMP_TOKEN secret to this repo"; exit 1; }'
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           token: ${{ secrets.JANAI_BUMP_TOKEN }}
 
