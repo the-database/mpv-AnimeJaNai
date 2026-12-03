@@ -71,7 +71,7 @@ Check(GpuSupport.StateOf(gtx1080, true, true) == CudaState.TooOld, "GTX 1080: To
 Check(GpuSupport.StateOf(unknown, true, true) == CudaState.Full && GpuSupport.StateOf(unknown, false, true) == CudaState.NeedsTensorRt,
     "unknown compute capability: Full with TensorRT, NeedsTensorRt without");
 Check(GpuSupport.NativeGpu([rtx2080, rtx3080]) && !GpuSupport.NativeGpu([rtx2080, gtx1080]) && !GpuSupport.NativeGpu([unknown]),
-    "an RTX 30+ GPU makes TensorRT recommended rather than required");
+    "an RTX 30+ GPU makes TensorRT optional rather than required");
 Check(GpuSupport.StateOf(rtx5090, false, true) == CudaState.NativeOnly && GpuSupport.StateOf(Gpu("A100", 8, 0), false, true) == CudaState.NativeOnly,
     "8.0 and 12.0 run the built-in kernels");
 

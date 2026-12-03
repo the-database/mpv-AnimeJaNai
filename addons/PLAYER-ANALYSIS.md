@@ -4,7 +4,7 @@ This optional Windows capability observes the video already playing in AJN. It o
 
 ## First-use setup
 
-A clean core installation needs the matching **TensorRT/CUDA runtime and the engine-builder component for its NVIDIA GPU**, as well as `aji_analysis.dll`. In Manager, open **Components**, select the TensorRT components recommended for the PC, and choose **Apply changes**. This preview uses TensorRT **11.4.0.106 / CUDA 13**. Use the components for this build rather than copying unrelated DLL versions. Select the TensorRT backend so normal playback supplies CUDA source frames; upscaling and RIFE may remain off.
+A clean core installation needs the matching **TensorRT/CUDA runtime and the engine-builder component for its NVIDIA GPU**, as well as `aji_analysis.dll`. In Manager, open **Components**, select the TensorRT components for the PC's GPU, and choose **Apply changes**. This preview uses TensorRT **11.4.0.106 / CUDA 13**. Use the components for this build rather than copying unrelated DLL versions. Select the TensorRT backend so normal playback supplies CUDA source frames; upscaling and RIFE may remain off.
 
 The `player.analysis` grant provisions the approved ONNX model; it does **not** install TensorRT or CUDA dependencies. Windows error **126** loading the optional runtime means a DLL or one of its dependencies could not be loaded. Check the Components installation first. Addon setup should present this prerequisite before enabling character analysis and display the host's setup status instead of treating an unavailable mask as background.
 

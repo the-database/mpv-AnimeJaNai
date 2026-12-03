@@ -172,7 +172,7 @@ var
   TrtPacks: String;   // comma-separated, detected at wizard start (best-effort)
   TrtSize: String;    // TrtPacks' download size ("2.3 GB"), when known
   NativeGpu: Boolean; // an NVIDIA GPU that runs CUDA without TensorRT (RTX 30 and newer), where
-                      // TensorRT is recommended; otherwise CUDA needs it (RTX 20 / GTX 16 series)
+                      // TensorRT is optional; otherwise CUDA needs it (RTX 20 / GTX 16 series)
   RifePack: String;
   TransactionalInstall: Boolean;
   TrtDeclineDir: String; // the folder ApplyTrtDecline read the declined mark from
@@ -288,11 +288,11 @@ begin
     'this any time from the AnimeJaNai Manager (Ctrl+E in the player).',
     False, False);
 
-  // TensorRT: recommended where the built-in CUDA kernels run (RTX 30 and newer; they can't run
-  // every model), required for CUDA on RTX 20 / GTX 16 series. Checked by default on NVIDIA either way.
+  // TensorRT: optional where the built-in CUDA kernels run (RTX 30 and newer; only custom models
+  // they can't run need it), required for CUDA on RTX 20 / GTX 16 series. Checked by default on NVIDIA either way.
   if HasNvidia and NativeGpu then
   begin
-    trtLabel := 'TensorRT engines (recommended) - for ' + GpuName + '. Runs the models the built-in CUDA kernels can''t.';
+    trtLabel := 'TensorRT engines (optional) - for ' + GpuName + '. Only needed for custom models the built-in CUDA kernels can''t run.';
     if TrtSize <> '' then
       trtLabel := trtLabel + ' ~' + TrtSize;
   end

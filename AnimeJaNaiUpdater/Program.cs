@@ -1577,9 +1577,10 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
         Console.WriteLine(warn);
         Console.WriteLine();
     }
+    bool native = GpuSupport.NativeGpu(gpus);
     Console.WriteLine(hasNvidia
-        ? $"GPU: {gpu} ({sm}) - CUDA, " + (GpuSupport.NativeGpu(gpus)
-            ? "TensorRT recommended (it runs the models the built-in CUDA kernels can't)"
+        ? $"GPU: {gpu} ({sm}) - CUDA, " + (native
+            ? "TensorRT optional (only needed for custom models the built-in CUDA kernels can't run)"
             : "needs TensorRT on this GPU")
         : tooOld.Count > 0
             ? $"GPU: {GpuSupport.Describe(tooOld)} - " + (OperatingSystem.IsWindows()
@@ -1594,13 +1595,16 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
     {
         Console.WriteLine("TensorRT: not selected - install it in AnimeJaNai Manager > Components");
     }
-    Console.WriteLine($"Recommended packs: {string.Join(", ", rec)}");
+    Console.WriteLine($"Packs for this GPU: {string.Join(", ", rec)}");
     Console.WriteLine();
     foreach (var pack in index.Packs)
     {
+        // TensorRT is optional on a GPU that runs the built-in CUDA kernels (RTX 30 and newer)
+        bool optional = native && TensorRtChoice.Group(pack.Name);
         string state = installed.ContainsKey(pack.Name) ? "installed" :
-                       rec.Contains(pack.Name) && TensorRtChoice.PackDeclined(pack.Name, declined, installed) ? "recommended, not selected" :
-                       rec.Contains(pack.Name) ? "RECOMMENDED" :
+                       rec.Contains(pack.Name) && TensorRtChoice.PackDeclined(pack.Name, declined, installed)
+                           ? (optional ? "optional, not selected" : "recommended, not selected") :
+                       rec.Contains(pack.Name) ? (optional ? "optional" : "RECOMMENDED") :
                        PreselectPack(pack, installed, rec) ? "default on new installs" :
                        "available";
         Console.WriteLine($"  {pack.Name,-14} {pack.Bytes / 1048576,6} MB  {state}");
@@ -1890,7 +1894,7 @@ async Task<int> RecommendAsync()
     var (hasNvidia, _, gpu) = GpuSupport.Summary(gpus);
     // NVIDIA=1 only for a GPU TensorRT can use; NVIDIA_TOO_OLD names the NVIDIA GPUs too old for it
     // (the installer says why TensorRT is off); NVIDIA_NATIVE=1: one runs CUDA without TensorRT (RTX
-    // 30 and newer), where TensorRT is recommended rather than required
+    // 30 and newer), where TensorRT is optional rather than required
     Console.WriteLine($"NVIDIA={(hasNvidia ? 1 : 0)}");
     Console.WriteLine($"GPU={gpu}");
     Console.WriteLine($"NVIDIA_TOO_OLD={GpuSupport.Describe(GpuSupport.TooOld(gpus))}");
