@@ -76,7 +76,9 @@ archives (`libmpv-2.dll`, `mpv.exe`/`mpv.com`, `ajn-mvtools.dll`, the addon nati
 lives on the mpv fork's `master` (aji ABI v9) and that the old standalone `vf-animejanai`
 branch is stale (ABI v4) and must not be used.
 
-`TrtVersion` and `AjiVersion` must agree on the TensorRT **major** — `aji_trt` links
+`aji_cuda` (the built-in CUDA kernels without TensorRT, libaji v0.35.0+) needs only the NVIDIA
+driver, so a TensorRT bump never touches it; libaji loads it when `aji_trt` can't load (no TensorRT
+installed). `TrtVersion` and `AjiVersion` must agree on the TensorRT **major** — `aji_trt` links
 `nvinfer_11`, which every 11.x release ships under the same name, so an aji built against an
 earlier 11.x runs on a later 11.x runtime (aji v0.11.1, built against 11.3, was verified on
 11.4.0). Rebuild aji for a major bump, or when it needs API newer than it was built against,

@@ -101,7 +101,7 @@ These env vars are the actual dev hooks. All are read in
 | `AJI_RUNTIME_STORE` | **aji-runtime** (the updater runs it). Points the shared pack store at a test folder; it overrides `aji-runtime.conf`, so a zip copy then gets no default settings file. To test the per-copy and settings-file behaviour, set `LOCALAPPDATA` to a scratch folder instead (aji-runtime derives the per-user store from it). Use one or the other for every test run: the real store is shared with the user's other apps. |
 | `ANIMEJANAI_ROOT` | **Benchmark tool** fallback for the install root when `--install-root` is not given. |
 | `ANIMEJANAI_SETUP_LOCATION` | **Updater** (testing). Stands in for the setup installer's uninstall entry when it decides whether a copy with `unins???.exe` / `installed-by-setup.txt` is the installed copy: a folder, or empty for no entry. Needed to simulate an installed copy on a PC where mpv-AnimeJaNai is really installed (that entry names the real folder, so every other copy is a zip copy). |
-| `ANIMEJANAI_NVIDIA_GPUS` | **`animejanai_backend.lua`** (testing). Stands in for `nvidia-smi --query-gpu=uuid,compute_cap,name --format=csv,noheader`, lines separated by `;`, e.g. `GPU-1234, 6.1, NVIDIA GeForce GTX 1080`, to try the pre-Turing rules without such a GPU. |
+| `ANIMEJANAI_NVIDIA_GPUS` | **`animejanai_backend.lua`** (testing). Stands in for `nvidia-smi --query-gpu=uuid,compute_cap,name --format=csv,noheader`, lines separated by `;`, e.g. `GPU-1234, 6.1, NVIDIA GeForce GTX 1080`, to try the pre-Turing and RTX 20 rules without such a GPU. `luajit tests/lua/animejanai_backend_test.lua` runs the script against made-up PCs with it. |
 | `AJI_ORT_VERBOSE=1` | Runtime, not build: makes ONNX Runtime log node placement to stderr. Use it to confirm no `Conv`/`PReLU` landed on `CPUExecutionProvider` on the DirectML backend. |
 
 ## The other three projects
@@ -115,14 +115,26 @@ Ships at the install root. Shares source with the assembler via
 change to `Downloader.cs` affects both.
 
 ```
-AnimeJaNaiUpdater.exe [--check|--apply|--components|--install <pack>|--remove <pack>|--auto|--recommend]
+AnimeJaNaiUpdater.exe [--check|--apply|--components|--install <pack>|--remove <pack>|--decline tensorrt|--auto [--include|--exclude <packs>]|--recommend]
 AnimeJaNaiUpdater.exe --storage --json | --storage inside|shared|<folder>
 ```
 
 `--check` prints `UPDATE_AVAILABLE <ver>` or `UP_TO_DATE <ver>` (consumed by
 `scripts/animejanai_update.lua`). `--components` also accepts `--json`. `--recommend` is what
 the Inno Setup wizard shells out to for the GPU-aware component picker, parsing `NVIDIA=`,
-`GPU=`, `NVIDIA_TOO_OLD=`, `TRT_PACKS=`, `RIFE=` lines back out of stdout.
+`GPU=`, `NVIDIA_TOO_OLD=`, `NVIDIA_NATIVE=`, `TRT_PACKS=`, `TRT_SIZE=`, `RIFE=` lines back out of stdout.
+
+**TensorRT is optional** where the CUDA backend runs on the built-in CUDA kernels alone (`aji_cuda`,
+compute capability 8.0+: GeForce RTX 30 series and newer; `NVIDIA_NATIVE=1`). Turning it down writes
+`"declined": ["tensorrt"]` into `components.json`; `--auto` then leaves out the TensorRT packs that
+aren't installed (a TensorRT already installed stays current). Set by `--decline tensorrt` (the setup
+installer, when its TensorRT box is unticked on an NVIDIA PC), `--auto --exclude tensorrt` and
+`--remove trt-runtime`; cleared by `--install` of any `trt-*` pack and `--auto --include tensorrt`
+(`tensorrt` stands for every `trt-*` pack in `--include` / `--exclude`). A `components.json` with
+only the mark records no packs: they're still inferred from disk, and RIFE stays preselected.
+`--components --json` adds `declined` (the marks) and, per pack, `declined` (a TensorRT pack the mark
+leaves out; the Manager treats a declined `trt-runtime` as the whole group). The rules live in
+`AnimeJaNaiUpdater/ComponentChoices.cs`; `tests/UpdaterGpu` and `tests/updater-regressions` check them.
 
 **Which pack store, and whose ref.** The copy the setup installer made keeps the plain ref id
 `mpv-animejanai`: it has an `unins???.exe` beside the updater or `installed-by-setup.txt` (which the
@@ -152,7 +164,8 @@ Both write UTF-8. `aji-runtime.conf` and `animejanai/runtime` are in `user_prese
 shipped.
 
 TensorRT needs compute capability 7.5+ (GeForce RTX 20 / GTX 16 series and newer;
-`GpuSupport.TrtMinComputeCapability` in `AnimeJaNaiUpdater/GpuSupport.cs`). An older NVIDIA GPU
+`GpuSupport.TrtMinComputeCapability` in `AnimeJaNaiUpdater/GpuSupport.cs`), the built-in CUDA kernels
+8.0+ (`GpuSupport.NativeMinComputeCapability`; `GpuSupport.StateOf` gives the CUDA backend's state per GPU). An older NVIDIA GPU
 counts as no NVIDIA GPU: `NVIDIA=0`, `gpu.nvidia` false, no TensorRT packs, and it is left out
 of `gpus`; it is listed in `NVIDIA_TOO_OLD=` and `unsupported_gpus` instead. A mixed PC ignores
 only the old GPU. `dotnet run --project tests/UpdaterGpu` checks these rules on made-up GPU

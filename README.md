@@ -6,18 +6,20 @@
 
 ## Overview
 
-This project provides the 2x_AnimeJaNai ONNX upscaling models, along with a custom build of the mpv video player for Windows and Linux. The player upscales 1080p content to 4K in real time by running these models with TensorRT (NVIDIA) or, on Windows, DirectML (AMD or Intel Arc). While the default configuration upscales using the 2x_AnimeJaNai models, it can be customized to use other ONNX upscaling models.
+This project provides the 2x_AnimeJaNai ONNX upscaling models, along with a custom build of the mpv video player for Windows and Linux. The player upscales 1080p content to 4K in real time by running these models with CUDA (NVIDIA) or, on Windows, DirectML (AMD or Intel Arc). While the default configuration upscales using the 2x_AnimeJaNai models, it can be customized to use other ONNX upscaling models.
 
 Join the [**JaNai Discord server**](https://discord.gg/EeFfZUBvxj) to get the latest news, download pre-release and experimental models, get support and ask questions, share your screenshots (use the `s` key in mpv), or share your feedback. 日本語も大丈夫です。
 
 ## Usage Instructions
 Ensure your NVIDIA graphics drivers are up to date. Download and extract the [latest release archive](https://github.com/the-database/mpv-AnimeJaNai/releases) of mpv-AnimeJaNai. Open the video player at `mpvnet.exe`. On Linux, download the AppImage or the `linux-x64` archive from the same release instead (NVIDIA GPUs only, since DirectML is Windows-only).
 
-On Windows, AMD and Intel Arc GPUs upscale with DirectML, which ships with every install. The player switches to it by itself when TensorRT can't run on your PC; you can also choose the backend in the AnimeJaNai Manager (`Ctrl+E`).
+NVIDIA GPUs upscale with the CUDA backend: built-in CUDA kernels first, and TensorRT for the models they can't run. TensorRT is a component, selected by default. On GeForce RTX 30 series and newer GPUs it's recommended, and you can leave it out; on RTX 20 / GTX 16 series GPUs CUDA needs it.
+
+On Windows, AMD and Intel Arc GPUs upscale with DirectML, which ships with every install. The player switches to it by itself when CUDA can't run on your PC; you can also choose the backend in the AnimeJaNai Manager (`Ctrl+E`).
 
 The portable Windows archive keeps the TensorRT runtime inside its own folder, so you can move the folder or copy it to another PC and it keeps working. The installed version keeps it in a folder shared with the other JaNai apps. You can change where it goes in the AnimeJaNai Manager (`Ctrl+E`) under Components > Storage.
 
-When playing a video for the first time, a TensorRT engine file will be created for the selected ONNX model. Playback will be paused and a command prompt box will open. Please make sure to wait while the engine is created. Engine creation only needs to happen once per model. Playback will resume on its own when finished.
+When playing a video for the first time, a TensorRT engine file will be created for each model the built-in CUDA kernels can't run. Playback will be paused and a command prompt box will open. Please make sure to wait while the engine is created. Engine creation only needs to happen once per model. Playback will resume on its own when finished.
 
 To confirm upscaling status, press `ctrl+J` to view upscaling stats. This shows the current profile, and the currently running upscaling models if any. 
 
