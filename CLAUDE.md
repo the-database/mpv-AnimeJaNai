@@ -35,7 +35,7 @@ It contains:
    `mpv.exe`** (from the same release's *player* archive — a self-contained static build with the
    filter compiled in, shipped next to `mpvnet.exe` for users who prefer plain mpv; it auto-detects
    the same `portable_config/`), the **`aji` native inference shim** (`aji.dll` + `aji_trt.dll` /
-   `aji_dml.dll`), the **TensorRT runtime + `trtexec`** (from NVIDIA's own redistributable download),
+   `aji_cuda.dll` / `aji_dml.dll`), the **TensorRT runtime + `trtexec`** (from NVIDIA's own redistributable download),
    **ONNX Runtime DirectML + `DirectML.dll`**, RIFE models, `yt-dlp`, the AnimeJaNai Manager, and
    the AnimeJaNaiUpdater — then layers the runtime files in
    `BuildMpvUpscale2xAnimeJaNai/mpv-upscale-2x_animejanai/` on top to produce the redistributable
@@ -56,7 +56,8 @@ A user-facing release is the C# app's output, not anything in source form.
   `MpvForkGitHash` in the archive filenames, and `MpvForkNativeMetadataSha256`, which pins the
   release's native metadata and through it every file taken from the archives).
 - **`the-database/animejanai-inference`** — the `aji` engine: `aji.dll` (a thin dispatcher) forwards
-  to `aji_trt.dll` / `aji_dml.dll` over the `aji.h` C ABI. Released as `aji-windows-x64.zip`; pinned
+  to `aji_trt.dll` / `aji_dml.dll` over the `aji.h` C ABI (`aji_cuda.dll`, the native CUDA kernels
+  without TensorRT, when TensorRT can't load). Released as `aji-windows-x64.zip`; pinned
   by `AjiVersion`. **Built-in upscale presets (slots 1001–1003, 1010–1013) are hardcoded in its
   `src/aji_conf.cpp`** (`add_builtin_slots`), including the ONNX model filenames.
 

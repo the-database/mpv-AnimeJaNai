@@ -923,8 +923,8 @@ void WriteThirdPartyNotices()
         : "These files are obtained from NVIDIA's TensorRT and CUDA Linux packages,\n" +
           "        redistributed under the same terms. " + trtAck;
     var ajiNames = plat.IsWindows
-        ? "aji.dll / aji_trt.dll / aji_dml.dll / aji_harness.exe / aji_kernel_test.exe"
-        : "libaji.so / libaji_trt.so / aji_harness / aji_kernel_test";
+        ? "aji.dll / aji_trt.dll / aji_cuda.dll / aji_dml.dll / aji_harness.exe / aji_kernel_test.exe"
+        : "libaji.so / libaji_trt.so / libaji_cuda.so / aji_harness / aji_kernel_test";
     var dmlBlock = plat.IsWindows
         ? "\n        ONNX Runtime (onnxruntime.dll), (c) Microsoft Corporation,\n" +
           "        redistributed under the MIT license\n" +
@@ -1498,7 +1498,7 @@ record Platform(
         YtDlpName: "yt-dlp.exe",
         AjiAsset: "aji-windows-x64.zip",
         ManagerAsset: "AnimeJaNaiManager-portable-x64.zip",
-        AjiLibs: new[] { "aji.dll", "aji_trt.dll", "aji_dml.dll", "aji_vk.dll" },
+        AjiLibs: new[] { "aji.dll", "aji_trt.dll", "aji_cuda.dll", "aji_dml.dll", "aji_vk.dll" },
         AjiTools: new[] { "aji_harness.exe", "aji_harness_dml.exe", "aji_kernel_test.exe" },
         // Avalonia native libs + the Manager exe ride the overlay on Windows.
         ManagerOverlay: new[]
@@ -1522,7 +1522,7 @@ record Platform(
         YtDlpName: "yt-dlp_linux",
         AjiAsset: "aji-linux-x64.tar.zst",
         ManagerAsset: "AnimeJaNaiManager-portable-linux-x64.tar.zst",
-        AjiLibs: new[] { "libaji.so", "libaji_trt.so", "libaji_vk.so" },
+        AjiLibs: new[] { "libaji.so", "libaji_trt.so", "libaji_cuda.so", "libaji_vk.so" },
         AjiTools: new[] { "aji_harness", "aji_kernel_test" },
         // The self-contained Avalonia Manager ships flat at the install root
         // (binary + Skia/HarfBuzz native libs), mirroring Windows; all of it
