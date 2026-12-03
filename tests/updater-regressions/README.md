@@ -19,3 +19,8 @@ The explicit-component-release case covers test packages that declare
 `component_package_version` in their manifest. Such a pin is appropriate only
 when the selected release's component dependencies are unchanged. Both pinned
 and ordinary installations still reject an index from a different release.
+
+The TensorRT cases cover its declined mark in `components.json`: a decline before any setup, an
+older file, `--auto` updating a builder pack left from before a decline (the mark stays, the runtime
+isn't installed; `--auto` and `--install` run with stand-ins for the download, extraction and GPUs),
+and the AppImage's file in its data folder (`ANIMEJANAI_ROOT`).

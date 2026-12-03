@@ -129,11 +129,16 @@ compute capability 8.0+: GeForce RTX 30 series and newer; `NVIDIA_NATIVE=1`). Tu
 `"declined": ["tensorrt"]` into `components.json`; `--auto` then leaves out the TensorRT packs that
 aren't installed (a TensorRT already installed stays current). Set by `--decline tensorrt` (the setup
 installer, when its TensorRT box is unticked on an NVIDIA PC), `--auto --exclude tensorrt` and
-`--remove trt-runtime`; cleared by `--install` of any `trt-*` pack and `--auto --include tensorrt`
-(`tensorrt` stands for every `trt-*` pack in `--include` / `--exclude`). A `components.json` with
+`--remove trt-runtime`; cleared only by an explicit `--install` of any `trt-*` pack and `--auto
+--include tensorrt` (`tensorrt` stands for every `trt-*` pack in `--include` / `--exclude`), never by
+`--auto` updating a builder pack left from before the decline. A `components.json` with
 only the mark records no packs: they're still inferred from disk, and RIFE stays preselected.
 `--components --json` adds `declined` (the marks) and, per pack, `declined` (a TensorRT pack the mark
-leaves out; the Manager treats a declined `trt-runtime` as the whole group). The rules live in
+leaves out; the Manager treats a declined `trt-runtime` as the whole group). An upgrade through the
+setup installer starts with its TensorRT box unticked where the install declined it (and TensorRT
+isn't installed), and a silent one doesn't install it. In the AppImage (`ANIMEJANAI_APPIMAGE=1`) the
+updater keeps `components.json` in the data folder AppRun exports as `ANIMEJANAI_ROOT`, where
+AppRun's `--no-tensorrt` (refused on a PC whose GPU needs TensorRT) writes the mark. The rules live in
 `AnimeJaNaiUpdater/ComponentChoices.cs`; `tests/UpdaterGpu` and `tests/updater-regressions` check them.
 
 **Which pack store, and whose ref.** The copy the setup installer made keeps the plain ref id

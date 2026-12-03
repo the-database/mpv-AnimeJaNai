@@ -101,6 +101,13 @@ string? runtimeMirror = Environment.GetEnvironmentVariable("ANIMEJANAI_RUNTIME_M
 // mpv-animejanai-appimage), and this updater runs from the read-only image there.
 bool storeMode = (runtimeIndexUrl is not null && runtimeIndexSha is not null || runtimeMirror is not null) && File.Exists(ajiRuntime) &&
                  Environment.GetEnvironmentVariable("ANIMEJANAI_APPIMAGE") != "1";
+// Where components.json is: the install root, except in the AppImage, whose install folder is the
+// read-only image: there it's the writable data folder AppRun exports as ANIMEJANAI_ROOT, where AppRun
+// keeps TensorRT's declined mark too (--no-tensorrt), so --components --json reports it.
+string componentsRoot = Environment.GetEnvironmentVariable("ANIMEJANAI_APPIMAGE") == "1" &&
+                        Environment.GetEnvironmentVariable("ANIMEJANAI_ROOT") is { Length: > 0 } dataRoot
+    ? dataRoot
+    : installDir;
 const string StoreAppId = "mpv-animejanai";
 // Written by the setup installer (installer/animejanai.iss) before it first runs this updater.
 const string SetupMarker = "installed-by-setup.txt";
@@ -192,6 +199,9 @@ try
             return 0;
         case "--install":
             DefaultZipStore();
+            // installing TensorRT on purpose takes back a decline: here, not in InstallComponentAsync,
+            // which --auto also runs (to update a builder pack left from before a decline)
+            SetTensorRtDeclined(TensorRtChoice.InstallChange(args.Length > 1 ? args[1] : ""));
             return await InstallComponentAsync(args.Length > 1 ? args[1] : "");
         case "--remove":
             DefaultZipStore();
@@ -1345,7 +1355,7 @@ Dictionary<string, string> ReadPrivateComponents(PackIndex index)
 {
     var installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     // a file without "installed" (a decline only) records nothing: inferred, as without one
-    if (ComponentsFile.ReadInstalled(ComponentsFile.TryRead(ComponentsFile.PathIn(installDir))) is { } recorded)
+    if (ComponentsFile.ReadInstalled(ComponentsFile.TryRead(ComponentsFile.PathIn(componentsRoot))) is { } recorded)
     {
         try
         {
@@ -1391,12 +1401,12 @@ void WriteInstalledComponents(Dictionary<string, string> installed)
     {
         installed = installed.Where(kv => !StorePackName(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
     }
-    File.WriteAllText(ComponentsFile.PathIn(installDir), ComponentsFile.Write(installed, ReadDeclined()));
+    File.WriteAllText(ComponentsFile.PathIn(componentsRoot), ComponentsFile.Write(installed, ReadDeclined()));
 }
 
 // The components the user turned down (only "tensorrt" so far), with this run's change.
 HashSet<string> ReadDeclined() =>
-    ComponentsFile.WithTensorRt(ComponentsFile.ReadDeclined(ComponentsFile.TryRead(ComponentsFile.PathIn(installDir))),
+    ComponentsFile.WithTensorRt(ComponentsFile.ReadDeclined(ComponentsFile.TryRead(ComponentsFile.PathIn(componentsRoot))),
                                 tensorRtDeclineChange);
 
 // Declines TensorRT (true), or takes that back (false), from now on; null changes nothing. Written at
@@ -1410,7 +1420,7 @@ void SetTensorRtDeclined(bool? change)
         return;
     }
     tensorRtDeclineChange = change;
-    var path = ComponentsFile.PathIn(installDir);
+    var path = ComponentsFile.PathIn(componentsRoot);
     if (ComponentsFile.WithTensorRtChange(ComponentsFile.TryRead(path), change) is string text)
     {
         File.WriteAllText(path, text);
@@ -1511,7 +1521,7 @@ List<string> RecommendedPacks(PackIndex index, List<NvidiaGpu> gpus) =>
     GpuSupport.RecommendedPacks(index.Packs.Select(p => p.Name), gpus);
 
 // no components.json recording packs (a decline alone doesn't count)
-bool ComponentsNeverManaged() => !ComponentsFile.SetupRan(installDir);
+bool ComponentsNeverManaged() => !ComponentsFile.SetupRan(componentsRoot);
 
 // A declined TensorRT's packs aren't preselected (the whole group), until its runtime is installed.
 bool PreselectPack(Pack pack, Dictionary<string, string> installed, List<string> rec) =>
@@ -1652,8 +1662,6 @@ async Task<int> InstallComponentAsync(string name)
         // installed as asked (it may be for another PC), but it won't run here
         Console.WriteLine($"Note: {GpuSupport.TooOldMessage(GpuSupport.TooOld(nv))}, so {pack.Name} won't be used on this PC.");
     }
-    // installing TensorRT on purpose takes back a decline
-    SetTensorRtDeclined(TensorRtChoice.InstallChange(pack.Name));
     if (pack.Store)
     {
         var want = StoreWanted(index);
@@ -2533,7 +2541,7 @@ int StorageSwitch(string choice)
     }
     // as StoreEnsure leaves it: components.json records only this release's packs (it also marks that the
     // hardware setup ran, so it isn't created here, nor written where it holds only a decline)
-    if (ComponentsFile.SetupRan(installDir))
+    if (ComponentsFile.SetupRan(componentsRoot))
     {
         WriteInstalledComponents(ReadPrivateComponents(new PackIndex("", [])));
     }
