@@ -171,7 +171,7 @@ def assemble(args):
         if dirty or inference_record.get("commit") != commit:
             raise ValueError("Inference source differs from the recorded build revision")
         sources["inference"] = commit
-        names = ["aji.dll", "aji_dml.dll", "aji_trt.dll"]
+        names = ["aji.dll", "aji_dml.dll", "aji_trt.dll", "aji_cuda.dll"]
         if record.get("privatePlayerAnalysisAbi") == 1:
             names.append("aji_analysis.dll")
         for name in names:

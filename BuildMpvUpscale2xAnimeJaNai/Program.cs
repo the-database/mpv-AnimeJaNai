@@ -90,12 +90,12 @@ const string AjiRuntimeRepo       = "the-database/aji-runtime";
 const string AjiRuntimeVersion    = "v0.3.0";
 const string AjiRuntimeSha256Win   = "f25b32c9f02e8227a7c33b63e55c88d43de7ec8d1b876f9199169050f17b85b4";
 const string AjiRuntimeSha256Linux = "9de51f674534a6b38b8317852b066048aaf4be47e001646fa92197e93a38cc2a";
-const string AjiVersion           = "v0.33.1";      // github.com/the-database/animejanai-inference release tag (built against TensorRT 11.4; aji ABI v9; "GPU:" line in the stats log; loads TensorRT from the shared pack store through aji-runtime.json; native kernels for SPAN/Compact, RIFE and TemporalFix on sm_80+, [global] native=off disables)
+const string AjiVersion           = "v0.35.0";      // github.com/the-database/animejanai-inference release tag (built against TensorRT 11.4; aji ABI v9; "GPU:" line in the stats log; loads TensorRT from the shared pack store through aji-runtime.json; native kernels for SPAN/Compact, RIFE and TemporalFix on sm_80+, [global] native=off disables)
 // The SHA-256s of the release assets the build downloads (aji-windows-x64.zip, aji-linux-x64.tar.zst),
 // like every GitHub-hosted pin below: computed from the downloaded file by scripts/bump_pins.py (which
 // cross-checks GitHub's recorded digest) and enforced on every build.
-const string AjiSha256Win         = "9a0395459307fe5a61791dd48df18be2a56f6ffd0597a9df7ec8209168c44bb2";
-const string AjiSha256Linux       = "74d758b348066c4f912f991599567eea53754e786f5f02842393f22b011e1cc7";
+const string AjiSha256Win         = "c309752a1943ef7b582f665f3a48cf74aaa67d8fc22d844f03bc72cc452f8a92";
+const string AjiSha256Linux       = "5245238c42a2d5b97cf74c4262cdc8b2a76bbc7dd65536cb3352918eb23fab91";
 
 // 7-Zip "extra" (Windows) / linux-x64 standalone console, from the
 // github.com/ip7z/7zip release (7-zip.org no longer hosts every version).
@@ -142,7 +142,7 @@ const string MpvForkNativeMetadataSha256 = "e4c506afa6bcd07ce0dc1ebf2b8b4772b76f
 // The commits of the ManagerVersion/AjiVersion releases above, recorded in
 // addon-package.json (bump_pins.py sets them with those pins).
 const string AddonManagerSource = "c4a76d131f0fc6640a9f1d503636bbbea2eb92d8";   // AnimeJaNaiManager 0.15.4
-const string AddonInferenceSource = "5419567f08d9cb2e38959dc088d6e05ad3b4ec57"; // animejanai-inference v0.33.1
+const string AddonInferenceSource = "83a63825664df375a283a9161e4c8bc5811cb687"; // animejanai-inference v0.35.0
 // Linux mpv bundle: a github.com/the-database/mpv release asset (tar.zst).
 // Overridable via MPV_LINUX_LOCAL (a local meson build dir, e.g. ~/src/mpv/build).
 // Same master commit as the Windows pin above (19c0fcf895). The Linux workflow
@@ -923,8 +923,8 @@ void WriteThirdPartyNotices()
         : "These files are obtained from NVIDIA's TensorRT and CUDA Linux packages,\n" +
           "        redistributed under the same terms. " + trtAck;
     var ajiNames = plat.IsWindows
-        ? "aji.dll / aji_trt.dll / aji_dml.dll / aji_harness.exe / aji_kernel_test.exe"
-        : "libaji.so / libaji_trt.so / aji_harness / aji_kernel_test";
+        ? "aji.dll / aji_trt.dll / aji_cuda.dll / aji_dml.dll / aji_harness.exe / aji_kernel_test.exe"
+        : "libaji.so / libaji_trt.so / libaji_cuda.so / aji_harness / aji_kernel_test";
     var dmlBlock = plat.IsWindows
         ? "\n        ONNX Runtime (onnxruntime.dll), (c) Microsoft Corporation,\n" +
           "        redistributed under the MIT license\n" +
@@ -1498,7 +1498,7 @@ record Platform(
         YtDlpName: "yt-dlp.exe",
         AjiAsset: "aji-windows-x64.zip",
         ManagerAsset: "AnimeJaNaiManager-portable-x64.zip",
-        AjiLibs: new[] { "aji.dll", "aji_trt.dll", "aji_dml.dll", "aji_vk.dll" },
+        AjiLibs: new[] { "aji.dll", "aji_trt.dll", "aji_cuda.dll", "aji_dml.dll", "aji_vk.dll" },
         AjiTools: new[] { "aji_harness.exe", "aji_harness_dml.exe", "aji_kernel_test.exe" },
         // Avalonia native libs + the Manager exe ride the overlay on Windows.
         ManagerOverlay: new[]
@@ -1522,7 +1522,7 @@ record Platform(
         YtDlpName: "yt-dlp_linux",
         AjiAsset: "aji-linux-x64.tar.zst",
         ManagerAsset: "AnimeJaNaiManager-portable-linux-x64.tar.zst",
-        AjiLibs: new[] { "libaji.so", "libaji_trt.so", "libaji_vk.so" },
+        AjiLibs: new[] { "libaji.so", "libaji_trt.so", "libaji_cuda.so", "libaji_vk.so" },
         AjiTools: new[] { "aji_harness", "aji_kernel_test" },
         // The self-contained Avalonia Manager ships flat at the install root
         // (binary + Skia/HarfBuzz native libs), mirroring Windows; all of it
