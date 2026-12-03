@@ -3,8 +3,9 @@
 --
 -- The native filter consumes the decoder's GPU frames directly, and the
 -- frame type must match the backend selected in animejanai.conf:
---   TensorRT  -> CUDA frames  (hwdec=nvdec, Vulkan VO: mpv's only CUDA
---                render interop is CUDA<->Vulkan)
+--   CUDA      -> CUDA frames  (hwdec=nvdec, Vulkan VO: mpv's only CUDA
+--                render interop is CUDA<->Vulkan). TensorRT, CUDA-Native
+--                and TensorRT-RTX are other names for it (any case).
 --   DirectML  -> D3D11 frames (hwdec=d3d11va, D3D11 VO: mpv has no
 --                D3D11->Vulkan interop, so a Vulkan VO would hw-download
 --                every output frame)
@@ -15,7 +16,7 @@
 --                on the decoder's own Vulkan device.
 -- (backend=ncnn is retired and treated as DirectML by the shim.)
 --
--- mpv.conf carries the TensorRT defaults (hwdec=nvdec,
+-- mpv.conf carries the CUDA defaults (hwdec=nvdec,
 -- gpu-api=vulkan,auto); this script overrides both for DirectML. Runs
 -- at startup, before the first file loads, so the first play already
 -- decodes and renders on the right path.
@@ -219,20 +220,33 @@ local function trt_builder_installed()
     return false
 end
 
+-- Said once in the log when CUDA runs on the built-in kernels alone (no
+-- TensorRT, a GPU they run on): upscaling works, so there is no OSD hint. The
+-- Manager says the same.
+local NATIVE_ONLY_NOTICE = 'TensorRT isn\'t installed; models the built-in CUDA ' ..
+    'kernels can\'t run will fail. Install it from AnimeJaNai Manager (Ctrl+E) > Components.'
+
 -- Component-pack sanity: a slim install (or one slimmed with
 -- AnimeJaNaiUpdater --remove) may lack the pieces the conf asks for.
 -- The filter would fail with a loader error; say what to run instead.
-local function check_components(backend, rife_configured, fallback_hint)
+-- backend is 'cuda' for every CUDA spelling; native_only: CUDA runs on the
+-- built-in kernels alone here (no TensorRT needed).
+local function check_components(backend, rife_configured, fallback_hint, native_only)
     local hints = {}
     if fallback_hint then
         hints[#hints + 1] = fallback_hint
     end
-    if backend == 'tensorrt' then
+    if backend == 'cuda' then
         if not trt_runtime_installed() then
             local missing = trt_store_missing()
-            hints[#hints + 1] = missing and store_missing_hint(missing) or
-                'TensorRT runtime not installed - press Ctrl+E to open ' ..
-                'AnimeJaNai Manager'
+            if missing then
+                hints[#hints + 1] = store_missing_hint(missing)
+            elseif native_only then
+                msg.info(NATIVE_ONLY_NOTICE)
+            else
+                hints[#hints + 1] = 'TensorRT runtime not installed (needed on this GPU) - ' ..
+                    'press Ctrl+E to open AnimeJaNai Manager'
+            end
         else
             -- builder resources are only needed to build new engines; cached
             -- engines still run without them, so this is a soft warning
@@ -285,17 +299,50 @@ local function check_components(backend, rife_configured, fallback_hint)
     end)
 end
 
--- TensorRT needs an NVIDIA GPU with compute capability 7.5+ (GeForce RTX 20 /
--- GTX 16 series and newer): the shipped TensorRT 11 on CUDA 13 supports nothing
--- older, and aji's CUDA kernels start at sm75. The trt-ptx pack can't help an
--- older GPU (PTX only JIT-compiles forward), so such a GPU counts as no NVIDIA
--- GPU for TensorRT: DirectML on Windows. The updater (GpuSupport.cs,
--- TrtMinComputeCapability) and installer/linux/AppRun apply the same rule.
+-- The CUDA backend runs libaji's built-in CUDA kernels first and TensorRT for
+-- the models they can't run. Which NVIDIA GPUs it can use depends on what is
+-- installed (the same table in every JaNai app):
+--   TensorRT installed: compute capability 7.5+ (GeForce RTX 20 / GTX 16 series
+--     and newer; the shipped TensorRT 11 on CUDA 13 supports nothing older).
+--   No TensorRT, aji_cuda present: 8.0+ (GeForce RTX 30 series and newer), the
+--     built-in kernels alone; a model they can't run fails ("native only").
+--   An RTX 20 / GTX 16 GPU without TensorRT needs the TensorRT component.
+--   Older than 7.5: too old for CUDA upscaling. The trt-ptx pack can't help
+--     (PTX only JIT-compiles forward), so such a GPU counts as no NVIDIA GPU:
+--     DirectML on Windows.
+-- The updater (GpuSupport.cs) and installer/linux/AppRun apply the same rules.
 local TRT_MIN_COMPUTE = { 7, 5 }
+local NATIVE_MIN_COMPUTE = { 8, 0 }
 
-local function trt_capable(g)
-    return g.major > TRT_MIN_COMPUTE[1] or
-        (g.major == TRT_MIN_COMPUTE[1] and g.minor >= TRT_MIN_COMPUTE[2])
+local function at_least(g, min)
+    return g.major > min[1] or (g.major == min[1] and g.minor >= min[2])
+end
+
+-- backend=TensorRT-RTX (also TensorRT_RTX, TRT-RTX, TRTRTX), lower-cased: CUDA
+-- with TensorRT-RTX as its engine fallback. This package ships no aji_trtrtx,
+-- so libaji runs it as CUDA; the Manager keeps it as written.
+local function is_tensorrt_rtx(b)
+    return b == 'tensorrt-rtx' or b == 'tensorrt_rtx' or b == 'trt-rtx' or b == 'trtrtx'
+end
+
+-- Every name of the CUDA backend, lower-cased: CUDA (what the Manager writes),
+-- CUDA-Native, TensorRT (the old name) and the TensorRT-RTX spellings.
+local function is_cuda_backend(b)
+    return b == 'cuda' or b == 'cuda-native' or b == 'tensorrt' or is_tensorrt_rtx(b)
+end
+
+-- Whether the built-in CUDA kernels without TensorRT (aji_cuda, libaji v0.35.0+)
+-- are in this install: libaji loads them when TensorRT can't load.
+local function cuda_native_available()
+    return exists('animejanai/inference/' ..
+        (mp.get_property('platform') == 'windows' and 'aji_cuda.dll' or 'libaji_cuda.so'))
+end
+
+-- Whether TensorRT's engines are installed. TensorRT on a store drive that
+-- isn't connected still counts: it is installed, just away (check_components
+-- says so), and nothing is decided from its absence.
+local function trt_engines()
+    return trt_runtime_installed() or trt_store_missing() ~= nil
 end
 
 -- Parses `nvidia-smi --query-gpu=uuid,compute_cap,name --format=csv,noheader`:
@@ -323,7 +370,7 @@ local function parse_nvidia_gpus(text)
 end
 
 -- This PC's NVIDIA GPUs (parse_nvidia_gpus), from nvidia-smi, which the driver
--- installs; nil without it. Asked once, only while the backend is TensorRT.
+-- installs; nil without it. Asked once, only while the backend is CUDA.
 -- ANIMEJANAI_NVIDIA_GPUS stands in for nvidia-smi's output (testing).
 local nvidia_gpus_checked, nvidia_gpus_list
 local function nvidia_gpus()
@@ -362,22 +409,50 @@ local function nvidia_gpus()
     return nvidia_gpus_list
 end
 
--- The NVIDIA GPUs TensorRT can use and the ones too old for it, or nil when
--- that isn't known.
-local function trt_gpus()
+-- This PC's NVIDIA GPUs split by what the CUDA backend can do on each, with
+-- what is installed: ok (it upscales), old (too old for CUDA upscaling, below
+-- 7.5), needs (RTX 20 / GTX 16 series without TensorRT: they need it). nil when
+-- the GPUs aren't known.
+local function cuda_gpus()
     local all = nvidia_gpus()
     if not all then
         return nil
     end
-    local ok, old = {}, {}
+    local engines = trt_engines()
+    local native = not engines and cuda_native_available()
+    local ok, old, needs = {}, {}, {}
     for _, g in ipairs(all) do
-        if trt_capable(g) then
+        if not at_least(g, TRT_MIN_COMPUTE) then
+            old[#old + 1] = g
+        elseif engines or (native and at_least(g, NATIVE_MIN_COMPUTE)) then
             ok[#ok + 1] = g
         else
-            old[#old + 1] = g
+            needs[#needs + 1] = g
         end
     end
-    return ok, old
+    return ok, old, needs
+end
+
+-- What CUDA can do on this PC:
+--   'full'       TensorRT is installed (or on a store drive that isn't
+--                connected): the built-in kernels run what they can, TensorRT
+--                the rest
+--   'native'     no TensorRT, but a GPU the built-in kernels run on
+--   'needs-trt'  no TensorRT and no such GPU (also when the GPUs aren't known);
+--                the second value is the GPUs that need it, when known
+--   'too-old'    only NVIDIA GPUs too old for CUDA upscaling (the second value)
+local function cuda_state()
+    local ok, old, needs = cuda_gpus()
+    if ok and #ok == 0 and #needs == 0 and #old > 0 then
+        return 'too-old', old
+    end
+    if trt_engines() then
+        return 'full'
+    end
+    if ok and #ok > 0 then
+        return 'native'
+    end
+    return 'needs-trt', needs
 end
 
 local function too_old_message(old)
@@ -385,35 +460,54 @@ local function too_old_message(old)
     for _, g in ipairs(old) do
         names[#names + 1] = string.format('%s is compute %d.%d', g.name, g.major, g.minor)
     end
-    return string.format('TensorRT needs an NVIDIA GeForce RTX 20 / GTX 16 series ' ..
+    return string.format('CUDA upscaling needs an NVIDIA GeForce RTX 20 / GTX 16 series ' ..
         'or newer GPU (compute capability %d.%d+); %s',
         TRT_MIN_COMPUTE[1], TRT_MIN_COMPUTE[2], table.concat(names, ', '))
 end
 
--- Whether TensorRT can run on this Windows PC: it needs NVIDIA's driver
+local function needs_trt_message(needs)
+    local names = {}
+    for _, g in ipairs(needs) do
+        names[#names + 1] = string.format('%s (compute %d.%d)', g.name, g.major, g.minor)
+    end
+    return string.format('%s %s the TensorRT component for CUDA upscaling: the built-in ' ..
+        'CUDA kernels need compute capability %d.%d+ (GeForce RTX 30 series and newer)',
+        table.concat(names, ', '), #needs == 1 and 'needs' or 'need',
+        NATIVE_MIN_COMPUTE[1], NATIVE_MIN_COMPUTE[2])
+end
+
+-- Why CUDA can't run here: the TensorRT runtime isn't installed and no GPU
+-- runs the built-in kernels without it.
+local NEEDS_TRT = 'TensorRT runtime not installed (needed on this GPU)'
+
+-- Whether CUDA can run on this Windows PC: it needs NVIDIA's driver
 -- (nvcuda.dll is installed with it), an NVIDIA GPU new enough for it, and the
--- TensorRT runtime component. The second value says why not; the third is the
--- GPUs too old for TensorRT when that is the reason.
-local function trt_usable()
+-- TensorRT runtime component unless a GPU runs the built-in kernels without it.
+-- Returns true and cuda_state()'s state, or false, why not, and the message
+-- naming the GPUs when that is the reason (the third value; nil otherwise).
+local function cuda_usable()
     local sysroot = os.getenv('SystemRoot') or 'C:\\Windows'
     if utils.file_info(sysroot .. '\\System32\\nvcuda.dll') == nil then
         return false, 'no NVIDIA GPU driver'
     end
-    local ok, old = trt_gpus()
-    if ok and #ok == 0 and #old > 0 then
-        return false, 'NVIDIA GPU too old for TensorRT', old
+    local state, gpus = cuda_state()
+    if state == 'too-old' then
+        return false, 'NVIDIA GPU too old for CUDA upscaling', too_old_message(gpus)
     end
-    if not trt_runtime_installed() then
-        return false, 'TensorRT runtime not installed'
+    if state == 'needs-trt' then
+        return false, NEEDS_TRT, gpus and #gpus > 0 and needs_trt_message(gpus) or nil
     end
-    return true
+    return true, state
 end
 
 -- Rewrites [global] backend= to DirectML and marks it as an automatic
--- fallback, the same two keys the Manager writes when it makes this switch.
--- With backend_auto_fallback=yes the Manager switches back to TensorRT by
--- itself once TensorRT can run. Returns false if the conf can't be updated.
-local function switch_conf_to_directml()
+-- fallback, the same keys the Manager writes when it makes this switch. With
+-- backend_auto_fallback=yes the Manager switches back to CUDA by itself once
+-- CUDA can run. from_rtx: the conf said TensorRT-RTX, so
+-- backend_auto_fallback_from=TensorRT-RTX records it, and the switch back
+-- restores backend=TensorRT-RTX (and drops the key); otherwise a stale key is
+-- dropped. Returns false if the conf can't be updated.
+local function switch_conf_to_directml(from_rtx)
     local f = io.open(conf_path, 'rb')
     if not f then
         return false
@@ -427,7 +521,7 @@ local function switch_conf_to_directml()
     end
     local out = {}
     local in_global, seen_global = false, false
-    local have_backend, have_fallback = false, false
+    local have_backend, have_fallback, have_from = false, false, false
     local function close_global()
         if not have_backend then
             out[#out + 1] = 'backend=DirectML'
@@ -435,9 +529,13 @@ local function switch_conf_to_directml()
         if not have_fallback then
             out[#out + 1] = 'backend_auto_fallback=yes'
         end
+        if from_rtx and not have_from then
+            out[#out + 1] = 'backend_auto_fallback_from=TensorRT-RTX'
+        end
     end
     for line in s:gmatch('([^\n]*)\n') do
         line = line:gsub('\r$', '')
+        local keep = true
         local sec = line:match('^%[(.-)%]')
         if sec then
             if in_global then
@@ -451,8 +549,14 @@ local function switch_conf_to_directml()
         elseif in_global and line:match('^backend_auto_fallback=') then
             line = 'backend_auto_fallback=yes'
             have_fallback = true
+        elseif in_global and line:match('^backend_auto_fallback_from=') then
+            line = 'backend_auto_fallback_from=TensorRT-RTX'
+            keep = from_rtx and not have_from
+            have_from = true
         end
-        out[#out + 1] = line
+        if keep then
+            out[#out + 1] = line
+        end
     end
     if in_global then
         close_global()
@@ -477,50 +581,60 @@ if display_rate_match and mp.get_property('platform') == 'windows' then
         msg.error('Automatic Display Refresh Rate requires a matching AJN player build: ' .. tostring(err))
     end
 end
-local backend = (backend_raw or 'TensorRT'):lower()
+-- Every CUDA spelling reads as 'cuda' (an absent backend too: libaji takes it
+-- for CUDA); from_rtx remembers a TensorRT-RTX one for the DirectML switch.
+local backend = (backend_raw or 'CUDA'):lower()
+local from_rtx = is_tensorrt_rtx(backend)
+if is_cuda_backend(backend) then
+    backend = 'cuda'
+end
 
--- A fresh install ships backend=TensorRT, and until now only the Manager
--- switched it to DirectML on a PC where TensorRT can't run, so AMD and Intel
+-- A fresh install ships backend=CUDA, and until now only the Manager
+-- switched it to DirectML on a PC where CUDA can't run, so AMD and Intel
 -- users got no upscaling until they opened it. Make that switch here, at
 -- startup, before the filter reads the conf.
 local fallback_hint
--- A GPU too old for TensorRT where nothing else can upscale (Linux has no
+-- A GPU too old for CUDA upscaling where nothing else can upscale (Linux has no
 -- DirectML, or the conf couldn't be switched): the filter is taken out at
 -- startup with this message, rather than failing at the engine build.
-local trt_unavailable
-if backend == 'tensorrt' and mp.get_property('platform') == 'windows' then
-    local ok, why, old = trt_usable()
-    -- TensorRT on a drive that isn't connected is still installed: no switch
-    -- (check_components says what to do)
-    local away = why == 'TensorRT runtime not installed' and trt_store_missing()
-    if not ok and not away and switch_conf_to_directml() then
-        msg.warn('TensorRT can\'t run here (' .. why .. '); switched animejanai.conf to DirectML')
+local cuda_unavailable
+-- CUDA runs on the built-in kernels alone (no TensorRT; a GPU they run on)
+local native_only = false
+if backend == 'cuda' and mp.get_property('platform') == 'windows' then
+    local ok, why, detail = cuda_usable()
+    if ok then
+        native_only = why == 'native'
+    elseif switch_conf_to_directml(from_rtx) then
+        msg.warn('CUDA can\'t run here (' .. why .. '); switched animejanai.conf to DirectML')
         backend = 'directml'
-        if why == 'TensorRT runtime not installed' then
-            -- an NVIDIA GPU: TensorRT is faster, so say how to get it
-            fallback_hint = 'Using DirectML: the TensorRT runtime is not installed - ' ..
-                'press Ctrl+E to open AnimeJaNai Manager'
-        elseif old then
-            fallback_hint = 'Using DirectML: ' .. too_old_message(old)
+        if why == NEEDS_TRT then
+            -- an NVIDIA GPU CUDA runs on with TensorRT, which is faster, so say
+            -- how to get it
+            fallback_hint = 'Using DirectML: ' ..
+                (detail or 'the TensorRT runtime is not installed') ..
+                ' - press Ctrl+E to open AnimeJaNai Manager'
+        elseif detail then
+            fallback_hint = 'Using DirectML: ' .. detail
         end
-    elseif old then
-        trt_unavailable = too_old_message(old) .. '. Select DirectML in AnimeJaNai Manager (Ctrl+E)'
+    elseif why ~= NEEDS_TRT and detail then
+        cuda_unavailable = detail .. '. Select DirectML in AnimeJaNai Manager (Ctrl+E)'
     end
-elseif backend == 'tensorrt' then
-    -- Linux: TensorRT, or Vulkan where the engine has it (libaji_vk.so)
-    local ok, old = trt_gpus()
-    if ok and #ok == 0 and #old > 0 then
-        trt_unavailable = too_old_message(old) ..
+elseif backend == 'cuda' then
+    -- Linux: CUDA, or Vulkan where the engine has it (libaji_vk.so)
+    local state, gpus = cuda_state()
+    native_only = state == 'native'
+    if state == 'too-old' then
+        cuda_unavailable = too_old_message(gpus) ..
             (exists('animejanai/inference/libaji_vk.so')
                 and '. Select Vulkan in AnimeJaNai Manager (Ctrl+E)'
-                or ', the only upscaling engine on Linux')
+                or '; Linux has no other upscaling engine')
     end
 end
-if trt_unavailable then
-    msg.error(trt_unavailable)
+if cuda_unavailable then
+    msg.error(cuda_unavailable)
     mp.commandv('vf', 'remove', '@aji')
     -- shown by check_components, without its TensorRT install hints
-    fallback_hint = 'Upscaling is off: ' .. trt_unavailable
+    fallback_hint = 'Upscaling is off: ' .. cuda_unavailable
 end
 
 local hwdec = 'nvdec'
@@ -564,19 +678,23 @@ local function apply_gpu(opt, value)
     end
 end
 if hwdec == 'nvdec' then
-    -- Next to a GPU too old for TensorRT, TensorRT runs on one it supports: the
-    -- chosen GPU unless it is the old one (a choice from before the Manager left
-    -- such GPUs out), else the first. Without an old GPU, Auto stays mpv's pick.
-    local ok, old = trt_gpus()
+    -- Next to a GPU CUDA can't use here (too old, or an RTX 20 / GTX 16 GPU
+    -- without TensorRT), CUDA runs on one it can: the chosen GPU unless it is
+    -- one it can't use (a choice from before the Manager left such GPUs out, or
+    -- from before TensorRT was removed), else the first. Without such a GPU,
+    -- Auto stays mpv's pick.
+    local ok, old, needs = cuda_gpus()
     local choice = gpu_choice.tensorrt and gpu_choice.tensorrt:lower()
-    local new_enough = ok and #ok > 0 and #old > 0 and ok[1]
+    local new_enough = ok and #ok > 0 and #old + #needs > 0 and ok[1]
     if new_enough and choice then
-        for _, g in ipairs(old) do
-            if g.uuid == choice then
-                -- check_components logs it and shows it on the OSD
-                fallback_hint = too_old_message({g}) .. '; upscaling on ' .. new_enough.name .. ' instead'
-                choice = nil
-                break
+        for _, list in ipairs({ { old, too_old_message }, { needs, needs_trt_message } }) do
+            for _, g in ipairs(list[1]) do
+                if g.uuid == choice then
+                    -- check_components logs it and shows it on the OSD
+                    fallback_hint = list[2]({g}) .. '; upscaling on ' .. new_enough.name .. ' instead'
+                    choice = nil
+                    break
+                end
             end
         end
     end
@@ -696,4 +814,4 @@ mp.register_event('file-loaded', function()
     end
 end)
 
-check_components(trt_unavailable and 'none' or backend, rife_configured, fallback_hint)
+check_components(cuda_unavailable and 'none' or backend, rife_configured, fallback_hint, native_only)
