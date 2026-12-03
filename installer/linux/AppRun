@@ -169,6 +169,46 @@ trt_gpu() {
         '$1 ~ /^ *[0-9]+$/ { if ($1 * 10 + $2 >= min) ok = 1 } END { exit !ok }'
 }
 app_path="${APPIMAGE:-$HERE/AppRun}"
+
+# TensorRT is optional where the CUDA backend runs on libaji's built-in CUDA kernels alone
+# (libaji_cuda.so, in the image): an NVIDIA GPU of compute capability 8.0+ (GeForce RTX 30 and
+# newer; the updater's GpuSupport.NativeMinComputeCapability, the Lua's NATIVE_MIN_COMPUTE). RTX 20 /
+# GTX 16 series GPUs need it. Turned down ("declined": ["tensorrt"] in $DATA/components.json, the
+# mark the updater keeps for other installs), it isn't installed while it isn't already (no
+# aji-runtime.json, so AJI_RUNTIME_JSON names no file and libaji runs without the store) and such a
+# GPU is present. Once installed it stays current until --no-tensorrt frees it.
+#   <AppImage> --no-tensorrt   turn it down: it isn't installed, and is freed from the store if it was
+#   <AppImage> --tensorrt      take that back: it installs on the next launch
+native_min_compute=80
+native_gpu() {
+    nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | awk -F. -v min="$native_min_compute" \
+        '$1 ~ /^ *[0-9]+$/ { if ($1 * 10 + $2 >= min) ok = 1 } END { exit !ok }'
+}
+components="$DATA/components.json"
+trt_declined() {
+    [ -f "$components" ] && tr -d ' \t\r\n' < "$components" | grep -q '"declined":\[[^]]*"tensorrt"'
+}
+case "${1:-}" in
+  --no-tensorrt)
+    printf '{\n  "declined": [\n    "tensorrt"\n  ]\n}\n' > "$components"
+    if [ -f "$AJI_RUNTIME_JSON" ] && [ -x "$HERE/aji-runtime" ]; then
+        if "$HERE/aji-runtime" unref --app-id mpv-animejanai-appimage --app-path "$app_path"; then
+            rm -f "$AJI_RUNTIME_JSON" "$stamp"
+        else
+            echo "warning: couldn't free TensorRT from the pack store; it stays installed" >&2
+        fi
+    fi
+    echo "TensorRT turned down: it isn't installed. Upscaling runs on the built-in CUDA kernels (RTX 30 and newer)."
+    native_gpu || echo "note: no GPU here runs them (RTX 20 / GTX 16 series need TensorRT), so TensorRT still installs on this PC."
+    echo "Run with --tensorrt to install it again."
+    exit 0
+    ;;
+  --tensorrt)
+    rm -f "$components"
+    echo "TensorRT installs on the next launch."
+    exit 0
+    ;;
+esac
 # Whether the store's ref for this app names this AppImage and all its packs are
 # there. The ref keeps the packs only while its app_path exists, so a moved or
 # renamed AppImage (AppImageLauncher moves them to ~/Applications) leaves a dead
@@ -186,6 +226,7 @@ ref_current() {
     return 1
 }
 if trt_gpu && [ -x "$HERE/aji-runtime" ] && [ -n "$url" ] && [ -n "$sha" ] &&
+   { [ -f "$AJI_RUNTIME_JSON" ] || ! trt_declined || ! native_gpu; } &&
    { [ ! -f "$AJI_RUNTIME_JSON" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$ver" ] || ! ref_current; }; then
     echo "AnimeJaNai: installing TensorRT into the shared pack store (one-time)..." >&2
     if "$HERE/aji-runtime" ensure --app-id mpv-animejanai-appimage --app-path "$app_path" \
