@@ -172,6 +172,7 @@ var
                       // TensorRT is recommended; otherwise CUDA needs it (RTX 20 / GTX 16 series)
   RifePack: String;
   TransactionalInstall: Boolean;
+  TrtDeclineDir: String; // the folder ApplyTrtDecline read the declined mark from
 
 function UseTransaction: Boolean;
 begin
@@ -305,7 +306,8 @@ begin
 
   // TensorRT is NVIDIA-only; non-NVIDIA machines use the built-in DirectML
   // engine (already in the core), so disable and uncheck it there. Unticking it
-  // on an NVIDIA GPU declines TensorRT (see CurStepChanged).
+  // on an NVIDIA GPU declines TensorRT (see CurStepChanged); an upgrade of an
+  // install that declined it starts unticked (ApplyTrtDecline).
   CompPage.Values[0] := HasNvidia;
   CompPage.CheckListBox.ItemEnabled[0] := HasNvidia;
 #ifdef InstallerTest
@@ -313,6 +315,67 @@ begin
 #else
   CompPage.Values[1] := True;
 #endif
+end;
+
+// Path's text without whitespace (enough to look for keys in the updater's JSON files); False when
+// it can't be read.
+function ReadCompact(Path: String; var S: String): Boolean;
+var
+  A: AnsiString;
+begin
+  Result := LoadStringFromFile(Path, A);
+  if not Result then
+    Exit;
+  S := String(A);
+  StringChangeEx(S, ' ', '', True);
+  StringChangeEx(S, #9, '', True);
+  StringChangeEx(S, #13, '', True);
+  StringChangeEx(S, #10, '', True);
+end;
+
+// Whether TensorRT was turned down in the install at Dir ("declined": ["tensorrt"] in its
+// components.json: this box unticked before, or the Manager) and isn't installed there (the
+// updater's TensorRtChoice.Declined). An upgrade then starts with the box unticked, and a silent
+// upgrade doesn't install it; ticking the box installs it and takes the mark back.
+function TrtDeclinedIn(Dir: String): Boolean;
+var
+  S, D: String;
+  p: Integer;
+begin
+  Result := False;
+  if not ReadCompact(Dir + '\components.json', S) then
+    Exit;
+  p := Pos('"declined":[', S);
+  if p = 0 then
+    Exit;
+  D := Copy(S, p + 12, Length(S));
+  p := Pos(']', D);
+  if (p = 0) or (Pos('"tensorrt"', Lowercase(Copy(D, 1, p))) = 0) then
+    Exit;
+  // installed: in the install folder (recorded, or its runtime DLL), or from the pack store
+  if (Pos('"trt-runtime":', S) > 0) or FileExists(Dir + '\animejanai\inference\nvinfer_11.dll') then
+    Exit;
+  if ReadCompact(Dir + '\animejanai\inference\aji-runtime.json', S) and (Pos('"trt":"', S) > 0) then
+    Exit;
+  Result := True;
+end;
+
+// Starts the TensorRT box unticked where the install being upgraded declined it: when the Components
+// page is shown (the folder is chosen by then), and at ssInstall for a silent run, which shows no
+// pages. Once per folder, so the user's own tick stands.
+procedure ApplyTrtDecline;
+begin
+  if TrtDeclineDir = ExpandConstant('{app}') then
+    Exit;
+  TrtDeclineDir := ExpandConstant('{app}');
+  if HasNvidia then
+    CompPage.Values[0] := not TrtDeclinedIn(TrtDeclineDir);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = CompPage.ID then
+    ApplyTrtDecline;
 end;
 
 // Install the comma-separated packs in CSV via the installed updater. Updates the
@@ -361,6 +424,8 @@ begin
   // a fresh install has no manifest.json yet, so nothing is snapshotted.
   if CurStep = ssInstall then
   begin
+    // a silent run shows no Components page: the declined mark applies here
+    ApplyTrtDecline;
     if FileExists(ExpandConstant('{app}\manifest.json')) then
       FileCopy(ExpandConstant('{app}\manifest.json'),
                ExpandConstant('{app}\manifest.prev.json'), False);
