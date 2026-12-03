@@ -1443,15 +1443,25 @@ int Decline(string name)
 }
 
 // --auto's --include / --exclude with the "tensorrt" alias expanded and the declined mark applied
-// (TensorRtChoice.AutoChoices); says when the mark leaves TensorRT out.
+// (TensorRtChoice.AutoChoices); says when the mark, or the default off on a GPU that runs the built-in
+// CUDA kernels (native), leaves TensorRT out.
 (HashSet<string> Include, HashSet<string> Exclude) AutoChoices(PackIndex index, List<string> rec,
-                                                              Dictionary<string, string> installed, bool hasNvidia)
+                                                              Dictionary<string, string> installed, bool hasNvidia, bool native)
 {
-    if (hasNvidia && TensorRtDeclined(installed))
+    var choices = TensorRtChoice.AutoChoices(autoInclude, autoExclude, index.Packs.Select(p => p.Name), rec, installed, ReadDeclined(), native);
+    if (hasNvidia && !choices.Include.Contains("trt-runtime"))
     {
-        Console.WriteLine("TensorRT: not selected, so it isn't installed.");
+        if (TensorRtDeclined(installed))
+        {
+            Console.WriteLine("TensorRT: not selected, so it isn't installed.");
+        }
+        else if (TensorRtChoice.Off(ReadDeclined(), installed, native))
+        {
+            Console.WriteLine("TensorRT: optional on this GPU and off by default (only needed for custom models the built-in " +
+                              "CUDA kernels can't run), so it isn't installed. Install it from AnimeJaNai Manager > Components.");
+        }
     }
-    return TensorRtChoice.AutoChoices(autoInclude, autoExclude, index.Packs.Select(p => p.Name), rec, installed, ReadDeclined());
+    return choices;
 }
 
 string? PackVersionMismatch(PackIndex index)
@@ -1523,11 +1533,19 @@ List<string> RecommendedPacks(PackIndex index, List<NvidiaGpu> gpus) =>
 // no components.json recording packs (a decline alone doesn't count)
 bool ComponentsNeverManaged() => !ComponentsFile.SetupRan(componentsRoot);
 
-// A declined TensorRT's packs aren't preselected (the whole group), until its runtime is installed.
-bool PreselectPack(Pack pack, Dictionary<string, string> installed, List<string> rec) =>
+// A declined TensorRT's packs aren't preselected (the whole group), until its runtime is installed;
+// nor, on a GPU that runs the built-in CUDA kernels (native: RTX 30 and newer), where TensorRT is off by
+// default, until it's installed.
+bool PreselectPack(Pack pack, Dictionary<string, string> installed, List<string> rec, bool native) =>
     installed.ContainsKey(pack.Name) ||
-    (rec.Contains(pack.Name) && !TensorRtChoice.PackDeclined(pack.Name, ReadDeclined(), installed)) ||
+    (rec.Contains(pack.Name) && !TensorRtChoice.PackOff(pack.Name, ReadDeclined(), installed, native)) ||
     (pack.Name == "rife" && ComponentsNeverManaged());
+
+// A hardware-matched TensorRT pack that is off by default here: TensorRT isn't installed and a GPU runs
+// the built-in CUDA kernels. Not recommended (so the Manager doesn't tag it or offer it at setup), but
+// optional.
+static bool OptionalPack(string name, Dictionary<string, string> installed, List<string> rec, bool native) =>
+    native && rec.Contains(name) && TensorRtChoice.Group(name) && !installed.ContainsKey("trt-runtime");
 
 async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter? jsonOut = null, StringWriter? notes = null)
 {
@@ -1538,13 +1556,16 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
     var tooOld = GpuSupport.TooOld(gpus);
     var rec = RecommendedPacks(index, gpus);
     var declined = ReadDeclined();
+    bool native = GpuSupport.NativeGpu(gpus);
     if (json)
     {
         // consumed by the AnimeJaNai Manager GUI; keep keys stable. gpu.nvidia, gpu.sm and gpus
         // cover only the NVIDIA GPUs TensorRT can use: a GPU too old for it (GpuSupport) is in
         // unsupported_gpus instead, so a Manager from before that key treats a PC with only such
         // GPUs as one without an NVIDIA GPU (DirectML). declined: the components the user turned
-        // down ("tensorrt"); per pack, a TensorRT pack the mark leaves out (the whole group).
+        // down ("tensorrt"); per pack, a TensorRT pack the mark leaves out (the whole group). Per pack,
+        // optional: matched to these GPUs but off by default (TensorRT on RTX 30 and newer, until it's
+        // installed), so not recommended.
         (jsonOut ?? Console.Out).WriteLine(JsonSerializer.Serialize(new
         {
             package_version = index.PackageVersion,
@@ -1562,8 +1583,9 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
                 name = p.Name,
                 bytes = p.Bytes,
                 installed = installed.ContainsKey(p.Name),
-                recommended = rec.Contains(p.Name),
-                preselect = PreselectPack(p, installed, rec),
+                recommended = rec.Contains(p.Name) && !OptionalPack(p.Name, installed, rec, native),
+                optional = OptionalPack(p.Name, installed, rec, native),
+                preselect = PreselectPack(p, installed, rec, native),
                 declined = TensorRtChoice.PackDeclined(p.Name, declined, installed),
             }),
             // what the updater said while gathering this (e.g. "This release's component packs are
@@ -1577,10 +1599,9 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
         Console.WriteLine(warn);
         Console.WriteLine();
     }
-    bool native = GpuSupport.NativeGpu(gpus);
     Console.WriteLine(hasNvidia
         ? $"GPU: {gpu} ({sm}) - CUDA, " + (native
-            ? "TensorRT optional (only needed for custom models the built-in CUDA kernels can't run)"
+            ? "TensorRT optional and off by default (only needed for custom models the built-in CUDA kernels can't run)"
             : "needs TensorRT on this GPU")
         : tooOld.Count > 0
             ? $"GPU: {GpuSupport.Describe(tooOld)} - " + (OperatingSystem.IsWindows()
@@ -1600,12 +1621,12 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
     foreach (var pack in index.Packs)
     {
         // TensorRT is optional on a GPU that runs the built-in CUDA kernels (RTX 30 and newer)
-        bool optional = native && TensorRtChoice.Group(pack.Name);
         string state = installed.ContainsKey(pack.Name) ? "installed" :
                        rec.Contains(pack.Name) && TensorRtChoice.PackDeclined(pack.Name, declined, installed)
-                           ? (optional ? "optional, not selected" : "recommended, not selected") :
-                       rec.Contains(pack.Name) ? (optional ? "optional" : "RECOMMENDED") :
-                       PreselectPack(pack, installed, rec) ? "default on new installs" :
+                           ? (native ? "optional, not selected" : "recommended, not selected") :
+                       OptionalPack(pack.Name, installed, rec, native) ? "optional" :
+                       rec.Contains(pack.Name) ? "RECOMMENDED" :
+                       PreselectPack(pack, installed, rec, native) ? "default on new installs" :
                        "available";
         Console.WriteLine($"  {pack.Name,-14} {pack.Bytes / 1048576,6} MB  {state}");
     }
@@ -1846,20 +1867,21 @@ async Task<int> AutoComponentsAsync()
     var gpus = ListNvidiaGpus();
     var (hasNvidia, _, gpu) = GpuSupport.Summary(gpus);
     var rec = RecommendedPacks(index, gpus);
+    bool native = GpuSupport.NativeGpu(gpus);
     // --exclude tensorrt declines it, --include of it takes that back
     SetTensorRtDeclined(TensorRtChoice.AutoChange(autoInclude, autoExclude));
     if (storeMode)
     {
-        return await AutoStoreAsync(index, rec, hasNvidia, gpu);
+        return await AutoStoreAsync(index, rec, hasNvidia, gpu, native);
     }
     var installed = ReadInstalledComponents(index);
-    var (include, exclude) = AutoChoices(index, rec, installed, hasNvidia);
+    var (include, exclude) = AutoChoices(index, rec, installed, hasNvidia, native);
     // "Needs installing" is not just "absent": a pack already recorded as installed is stale when
     // the dep that governs it moved (a TensorRT/RIFE bump) or when its files on disk are not this
     // pack's content. Without this, --auto reports "everything is installed" after an upgrade and
     // the old runtime is kept forever; InstallComponentAsync re-checks and still skips genuine no-ops.
     var missing = index.Packs
-        .Where(p => (PreselectPack(p, installed, rec) || include.Contains(p.Name)) && !exclude.Contains(p.Name))
+        .Where(p => (PreselectPack(p, installed, rec, native) || include.Contains(p.Name)) && !exclude.Contains(p.Name))
         .Where(p => !installed.TryGetValue(p.Name, out var recorded) ||
                     (p.Dep is not null && ReadManifestDep(localManifest, p.Dep) is string t &&
                      t != "" && recorded != t) ||
@@ -1894,7 +1916,8 @@ async Task<int> RecommendAsync()
     var (hasNvidia, _, gpu) = GpuSupport.Summary(gpus);
     // NVIDIA=1 only for a GPU TensorRT can use; NVIDIA_TOO_OLD names the NVIDIA GPUs too old for it
     // (the installer says why TensorRT is off); NVIDIA_NATIVE=1: one runs CUDA without TensorRT (RTX
-    // 30 and newer), where TensorRT is optional rather than required
+    // 30 and newer), where TensorRT is optional rather than required, and off by default (setup starts
+    // its box unticked unless the install has TensorRT)
     Console.WriteLine($"NVIDIA={(hasNvidia ? 1 : 0)}");
     Console.WriteLine($"GPU={gpu}");
     Console.WriteLine($"NVIDIA_TOO_OLD={GpuSupport.Describe(GpuSupport.TooOld(gpus))}");
@@ -2559,18 +2582,18 @@ static TextWriter Utf8Writer(Stream stream) =>
 
 // --auto in store mode: one ensure for the store's packs (if anything changed), then this release's
 // packs (RIFE) as before.
-async Task<int> AutoStoreAsync(PackIndex index, List<string> rec, bool hasNvidia, string gpu)
+async Task<int> AutoStoreAsync(PackIndex index, List<string> rec, bool hasNvidia, string gpu, bool native)
 {
     var installed = ReadInstalledComponents(index);
-    var (include, exclude) = AutoChoices(index, rec, installed, hasNvidia);
+    var (include, exclude) = AutoChoices(index, rec, installed, hasNvidia, native);
     var storeWant = StoreWanted(index);
     // what the store holds for this copy stays (an excluded one just isn't added)
-    foreach (var p in index.Packs.Where(p => p.Store && (PreselectPack(p, installed, rec) || include.Contains(p.Name)) && !exclude.Contains(p.Name)))
+    foreach (var p in index.Packs.Where(p => p.Store && (PreselectPack(p, installed, rec, native) || include.Contains(p.Name)) && !exclude.Contains(p.Name)))
     {
         storeWant.Add(p.Name);
     }
     var ownMissing = index.Packs
-        .Where(p => !p.Store && (PreselectPack(p, installed, rec) || include.Contains(p.Name)) && !exclude.Contains(p.Name))
+        .Where(p => !p.Store && (PreselectPack(p, installed, rec, native) || include.Contains(p.Name)) && !exclude.Contains(p.Name))
         .Where(p => !installed.TryGetValue(p.Name, out var recorded) ||
                     (p.Dep is not null && ReadManifestDep(localManifest, p.Dep) is string t && t != "" && recorded != t) ||
                     !PackContentMatches(p))

@@ -157,6 +157,16 @@ public static class TensorRtChoice
     public static bool Declined(IEnumerable<string> declined, IReadOnlyDictionary<string, string> installed) =>
         declined.Any(IsAlias) && !installed.ContainsKey("trt-runtime");
 
+    // TensorRT is off: its runtime isn't installed, and the user turned it down or it's off by default
+    // here (offByDefault: an NVIDIA GPU runs the built-in CUDA kernels, compute capability 8.0+, GeForce
+    // RTX 30 and newer, which run every default model). An install that has it keeps it current.
+    public static bool Off(IEnumerable<string> declined, IReadOnlyDictionary<string, string> installed, bool offByDefault) =>
+        (declined.Any(IsAlias) || offByDefault) && !installed.ContainsKey("trt-runtime");
+
+    // A pack of the group that --auto leaves out while TensorRT is Off: every one not installed.
+    public static bool PackOff(string pack, IEnumerable<string> declined, IReadOnlyDictionary<string, string> installed, bool offByDefault) =>
+        Group(pack) && Off(declined, installed, offByDefault) && !installed.ContainsKey(pack);
+
     // A pack of the group that the mark leaves out: every one not installed while TensorRT is declined
     // (the whole group, not only the runtime). The --components --json "declined" per pack.
     public static bool PackDeclined(string pack, IEnumerable<string> declined, IReadOnlyDictionary<string, string> installed) =>
@@ -164,11 +174,12 @@ public static class TensorRtChoice
 
     // --auto's --include / --exclude with the alias expanded and the declined mark applied:
     // include tensorrt takes the TensorRT packs this hardware needs (rec); exclude tensorrt leaves
-    // out every TensorRT pack (installed ones are kept, just not updated); declined leaves out the
-    // ones that aren't installed.
+    // out every TensorRT pack (installed ones are kept, just not updated); declined, or off by default
+    // (Off), leaves out the ones that aren't installed.
     public static (HashSet<string> Include, HashSet<string> Exclude) AutoChoices(
         IEnumerable<string> autoInclude, IEnumerable<string> autoExclude, IEnumerable<string> published,
-        IEnumerable<string> rec, IReadOnlyDictionary<string, string> installed, IEnumerable<string> declined)
+        IEnumerable<string> rec, IReadOnlyDictionary<string, string> installed, IEnumerable<string> declined,
+        bool offByDefault = false)
     {
         var include = new HashSet<string>(autoInclude.Where(n => !IsAlias(n)), StringComparer.OrdinalIgnoreCase);
         var exclude = new HashSet<string>(autoExclude.Where(n => !IsAlias(n)), StringComparer.OrdinalIgnoreCase);
@@ -181,7 +192,7 @@ public static class TensorRtChoice
             exclude.UnionWith(published.Where(Group));
             include.ExceptWith(exclude);
         }
-        else if (Declined(declined, installed))
+        else if (Off(declined, installed, offByDefault))
         {
             exclude.UnionWith(published.Where(n => Group(n) && !installed.ContainsKey(n) && !include.Contains(n)));
         }

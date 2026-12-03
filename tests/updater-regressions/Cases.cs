@@ -356,6 +356,60 @@ try
             "Outside the AppImage components.json moved");
         Pass("tensorrt-declined-appimage");
     }
+    {
+        // TensorRT is off by default on a GPU that runs the built-in CUDA kernels (RTX 30 and newer):
+        // --auto (the Manager's first-run setup) leaves it out of a fresh install there, installs it on
+        // an RTX 20 / GTX 16 series GPU, keeps an installed one current, and installs it when asked
+        PackIndex OffIndex() => new("", [
+            new Pack("trt-runtime", "component-trt-runtime.7z", "packs/component-trt-runtime.7z", 1, ["animejanai/inference/nvinfer_11.dll"], "inference_runtime"),
+            new Pack("trt-sm75", "component-trt-sm75.7z", "packs/component-trt-sm75.7z", 1, ["animejanai/inference/nvinfer_builder_resource_sm75.dll"], "inference_runtime"),
+            new Pack("trt-sm86", "component-trt-sm86.7z", "packs/component-trt-sm86.7z", 1, ["animejanai/inference/nvinfer_builder_resource_sm86.dll"], "inference_runtime"),
+            new Pack("rife", "component-rife.7z", "packs/component-rife.7z", 1, ["animejanai/rife/rife.onnx"], "rife")]);
+        var rtx3080 = new NvidiaGpu("NVIDIA GeForce RTX 3080", 8, 6, "aaa");
+        var rtx2080 = new NvidiaGpu("NVIDIA GeForce RTX 2080", 7, 5, "bbb");
+        Production Fixture(string name, NvidiaGpu gpu)
+        {
+            string dir = Path.Combine(root, name);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "manifest.json"), "{\"deps\":{\"inference_runtime\":\"11.5\",\"rife\":\"4.25\"}}");
+            return new Production(dir, new FixtureHttp()) { Index = OffIndex(), Gpus = [gpu] };
+        }
+        string Got(Production app) => string.Join(", ", app.Extracted.Order());
+
+        var app = Fixture("trt-off-fresh-native", rtx3080);
+        Check(await app.Auto() == 0, "--auto failed");
+        Check(Got(app) == "rife", "A fresh --auto on an RTX 3080 installed " + Got(app) + ", not RIFE alone");
+        Check(!app.Declined().Contains("tensorrt"), "Off by default wrote the declined mark");
+        Check(!app.Preselect(app.Index.Packs[0], app.Installed(app.Index), ["trt-runtime", "trt-sm86"], native: true),
+            "TensorRT is preselected where it's off by default");
+        app.Extracted.Clear();
+        Check(await app.Auto() == 0 && app.Extracted.Count == 0, "A second --auto on an RTX 3080 installed " + Got(app));
+        Pass("tensorrt-off-fresh-native");
+
+        app = Fixture("trt-off-fresh-turing", rtx2080);
+        Check(await app.Auto() == 0, "--auto failed");
+        Check(Got(app) == "rife, trt-runtime, trt-sm75", "A fresh --auto on an RTX 2080 installed " + Got(app));
+        Pass("tensorrt-required-fresh-turing");
+
+        // installed TensorRT on an RTX 3080: a dependency bump updates it, and its missing builder pack installs
+        app = Fixture("trt-off-installed-native", rtx3080);
+        string inf = Path.Combine(root, "trt-off-installed-native", "animejanai", "inference");
+        Directory.CreateDirectory(inf);
+        File.WriteAllText(Path.Combine(inf, "nvinfer_11.dll"), "11.4");
+        File.WriteAllText(Path.Combine(root, "trt-off-installed-native", "components.json"), "{\"installed\":{\"trt-runtime\":\"11.4\"}}");
+        Check(await app.Auto() == 0, "--auto failed");
+        Check(Got(app) == "trt-runtime, trt-sm86", "--auto with TensorRT installed on an RTX 3080 installed " + Got(app));
+        var installed = new Production(Path.Combine(root, "trt-off-installed-native"), new FixtureHttp()).Installed(app.Index);
+        Check(installed.GetValueOrDefault("trt-runtime") == "11.5" && installed.GetValueOrDefault("trt-sm86") == "11.5",
+            "An installed TensorRT didn't stay current where it's off by default");
+        Pass("tensorrt-off-installed-stays-current");
+
+        app = Fixture("trt-off-include-native", rtx3080);
+        app.autoInclude.Add("tensorrt");
+        Check(await app.Auto() == 0, "--auto failed");
+        Check(Got(app) == "rife, trt-runtime, trt-sm86", "--auto --include tensorrt on an RTX 3080 installed " + Got(app));
+        Pass("tensorrt-off-include-native");
+    }
     Console.WriteLine($"Completed {passed} updater regression cases.");
     return 0;
 }
