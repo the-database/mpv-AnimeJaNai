@@ -219,7 +219,7 @@ end
 local RTX3080 = 'GPU-AAA, 8.6, NVIDIA GeForce RTX 3080'
 local RTX2080 = 'GPU-BBB, 7.5, NVIDIA GeForce RTX 2080'
 local GTX1080 = 'GPU-CCC, 6.1, NVIDIA GeForce GTX 1080'
-local NATIVE_NOTICE = 'TensorRT isn\'t installed; models the built-in CUDA kernels can\'t run will fail'
+local NATIVE_NOTICE = 'CUDA runs on its built-in kernels. TensorRT is optional, only needed for custom models they can\'t run'
 
 -- every CUDA spelling is one backend (CUDA frames, no switch) with TensorRT installed
 for _, name in ipairs({ 'CUDA', 'cuda', 'CUDA-Native', 'TensorRT', 'tensorrt', 'TensorRT-RTX', 'trt-rtx' }) do
