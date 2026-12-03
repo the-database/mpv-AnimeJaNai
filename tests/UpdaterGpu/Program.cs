@@ -1,4 +1,5 @@
-// The updater's TensorRT GPU rules (GpuSupport): which NVIDIA GPUs count, and the packs they get.
+// The updater's TensorRT GPU rules (GpuSupport): which NVIDIA GPUs count, the packs they get, and
+// what the CUDA backend can do on each; and the TensorRT choice (ComponentChoices.cs).
 
 int failures = 0;
 void Check(bool ok, string what)
@@ -56,6 +57,64 @@ Check(GpuSupport.TooOldMessage([gtx1080]) ==
       "GTX 1080 (compute 6.1) is too old for it", "the message names the GPU and its compute capability");
 Check(GpuSupport.TooOldMessage([gtx1080, v100]).EndsWith("GTX 1080 (compute 6.1) + Tesla V100 (compute 7.0) are too old for it"),
     "the message for two GPUs");
+
+// The CUDA backend: 7.5+ with TensorRT, 8.0+ on the built-in kernels alone
+var rtx2080 = Gpu("RTX 2080", 7, 5);
+Check(GpuSupport.CudaMinCompute(true, true) == (7, 5) && GpuSupport.CudaMinCompute(false, true) == (8, 0) &&
+      GpuSupport.CudaMinCompute(false, false) is null, "the CUDA minimum follows what is installed");
+Check(GpuSupport.StateOf(rtx3080, enginesInstalled: true, nativeAvailable: true) == CudaState.Full, "RTX 3080 with TensorRT: Full");
+Check(GpuSupport.StateOf(rtx3080, false, true) == CudaState.NativeOnly, "RTX 3080 without TensorRT: NativeOnly");
+Check(GpuSupport.StateOf(rtx3080, false, false) == CudaState.NeedsTensorRt, "RTX 3080 without TensorRT or aji_cuda: NeedsTensorRt");
+Check(GpuSupport.StateOf(rtx2080, true, true) == CudaState.Full, "RTX 2080 with TensorRT: Full");
+Check(GpuSupport.StateOf(rtx2080, false, true) == CudaState.NeedsTensorRt, "RTX 2080 without TensorRT: NeedsTensorRt");
+Check(GpuSupport.StateOf(gtx1080, true, true) == CudaState.TooOld, "GTX 1080: TooOld");
+Check(GpuSupport.StateOf(unknown, true, true) == CudaState.Full && GpuSupport.StateOf(unknown, false, true) == CudaState.NeedsTensorRt,
+    "unknown compute capability: Full with TensorRT, NeedsTensorRt without");
+Check(GpuSupport.NativeGpu([rtx2080, rtx3080]) && !GpuSupport.NativeGpu([rtx2080, gtx1080]) && !GpuSupport.NativeGpu([unknown]),
+    "an RTX 30+ GPU makes TensorRT recommended rather than required");
+Check(GpuSupport.StateOf(rtx5090, false, true) == CudaState.NativeOnly && GpuSupport.StateOf(Gpu("A100", 8, 0), false, true) == CudaState.NativeOnly,
+    "8.0 and 12.0 run the built-in kernels");
+
+// TensorRT as one choice: the "tensorrt" alias, the declined mark, what changes it
+string[] published = ["trt-runtime", "trt-sm75", "trt-sm86", "trt-ptx", "rife"];
+string[] rec = ["trt-runtime", "trt-sm86"];
+Dictionary<string, string> Inst(params string[] p) => p.ToDictionary(n => n, _ => "1");
+string Sorted(IEnumerable<string> s) => string.Join(",", s.Order());
+var (inc, exc) = TensorRtChoice.AutoChoices(["tensorrt", "rife"], [], published, rec, Inst(), []);
+Check(Sorted(inc) == "rife,trt-runtime,trt-sm86" && exc.Count == 0, $"--include tensorrt takes the packs this GPU needs: {Sorted(inc)}");
+(inc, exc) = TensorRtChoice.AutoChoices([], ["tensorrt"], published, rec, Inst("trt-runtime", "trt-sm86", "rife"), []);
+Check(Sorted(exc) == "trt-ptx,trt-runtime,trt-sm75,trt-sm86" && inc.Count == 0,
+    $"--exclude tensorrt leaves out every TensorRT pack, installed ones too: {Sorted(exc)}");
+(inc, exc) = TensorRtChoice.AutoChoices([], [], published, rec, Inst("rife"), ["tensorrt"]);
+Check(Sorted(exc) == "trt-ptx,trt-runtime,trt-sm75,trt-sm86", $"declined leaves out the whole group: {Sorted(exc)}");
+(inc, exc) = TensorRtChoice.AutoChoices([], [], published, rec, Inst("trt-runtime"), ["tensorrt"]);
+Check(exc.Count == 0, "declined with TensorRT installed: its packs stay current");
+(inc, exc) = TensorRtChoice.AutoChoices(["trt-sm86"], [], published, rec, Inst(), ["tensorrt"]);
+Check(inc.Contains("trt-sm86") && !exc.Contains("trt-sm86"), "an included pack wins over a decline");
+Check(TensorRtChoice.PackDeclined("trt-sm86", ["tensorrt"], Inst("rife")) && TensorRtChoice.PackDeclined("trt-runtime", ["TensorRT"], Inst()) &&
+      !TensorRtChoice.PackDeclined("rife", ["tensorrt"], Inst()) && !TensorRtChoice.PackDeclined("trt-sm86", ["tensorrt"], Inst("trt-runtime")) &&
+      !TensorRtChoice.PackDeclined("trt-sm86", [], Inst()), "per pack: every TensorRT pack while the runtime isn't installed");
+Check(TensorRtChoice.AutoChange([], ["tensorrt"]) == true && TensorRtChoice.AutoChange(["tensorrt"], []) == false &&
+      TensorRtChoice.AutoChange(["trt-sm86"], []) == false && TensorRtChoice.AutoChange(["rife"], ["rife"]) is null,
+    "--auto: --exclude tensorrt declines, --include takes it back");
+Check(TensorRtChoice.InstallChange("trt-ptx") == false && TensorRtChoice.InstallChange("rife") is null &&
+      TensorRtChoice.RemoveChange("trt-runtime") == true && TensorRtChoice.RemoveChange("trt-sm86") is null,
+    "--install of a TensorRT pack takes a decline back; --remove trt-runtime declines");
+
+// components.json: the mark alone records no packs; a change keeps the record
+var text = ComponentsFile.Write(Inst("rife", "trt-runtime"), ["tensorrt"]);
+Check(Sorted(ComponentsFile.ReadInstalled(text)!.Keys) == "rife,trt-runtime" && ComponentsFile.ReadDeclined(text).Contains("tensorrt"),
+    "components.json reads back");
+var markOnly = ComponentsFile.WithTensorRtChange(null, true)!;
+Check(ComponentsFile.ReadInstalled(markOnly) is null && !markOnly.Contains("installed") && ComponentsFile.ReadDeclined(markOnly).Contains("tensorrt"),
+    "a decline on a folder without components.json writes the mark alone");
+Check(ComponentsFile.WithTensorRtChange(null, false) is null && ComponentsFile.WithTensorRtChange(text, null) is null,
+    "nothing to write: no change, or taking back a mark without a file");
+var back = ComponentsFile.WithTensorRtChange(ComponentsFile.Write(Inst("rife"), ["tensorrt"]), false)!;
+Check(Sorted(ComponentsFile.ReadInstalled(back)!.Keys) == "rife" && ComponentsFile.ReadDeclined(back).Count == 0,
+    "taking a decline back keeps the record");
+Check(ComponentsFile.ReadDeclined("{\"installed\":{\"rife\":\"1\"}}").Count == 0 && ComponentsFile.ReadInstalled("not json") is null &&
+      ComponentsFile.ReadDeclined("not json").Count == 0, "older and unreadable files");
 
 Console.WriteLine(failures == 0 ? "all passed" : $"{failures} failed");
 return failures == 0 ? 0 : 1;

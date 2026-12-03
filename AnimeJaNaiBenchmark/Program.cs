@@ -51,14 +51,20 @@ try
         throw new ArgumentException("Select at least one distinct slot and input resolution.");
     string? video = options.GetValueOrDefault("--video");
     if (video != null && resolutions.Length != 1) throw new ArgumentException("--video requires a single --resolutions value.");
-    string backend = IniValue(conf, "global", "backend") ?? "TensorRT";
+    string backend = IniValue(conf, "global", "backend") ?? "CUDA";
     bool d3d = windows && (backend.Equals("DirectML", StringComparison.OrdinalIgnoreCase) ||
         backend.Equals("ncnn", StringComparison.OrdinalIgnoreCase));
-    bool tensorRt = backend.Equals("TensorRT", StringComparison.OrdinalIgnoreCase);
+    // The CUDA backend (CUDA, CUDA-Native and TensorRT, its old name, in any case): the built-in CUDA
+    // kernels first, TensorRT engines for the rest, which are built before timing. The backend line
+    // keeps the conf's name; the Manager files it as the catalog's "TensorRT".
+    bool tensorRt = backend.Trim().ToLowerInvariant() is "cuda" or "cuda-native" or "tensorrt";
     var nativeSamples = new List<bool>();
     string player = windows ? Path.Combine(installRoot, "mpvnet.exe") : Path.Combine(installRoot, "mpv", "mpv");
     string Native(string name) => Path.Combine(inference, windows ? name + ".exe" : name);
     string Library(string name) => Path.Combine(inference, windows ? name + ".dll" : "lib" + name + ".so");
+    // trtexec, when this install has it there: a store install's TensorRT pack has its own (libaji
+    // runs that one), and an install without TensorRT has none (the built-in CUDA kernels need none).
+    string? trtexec = File.Exists(Native("trtexec")) ? Native("trtexec") : null;
     string Name(int slot) => slot switch
     {
         1010 => "Balanced",
@@ -102,7 +108,7 @@ try
                 await Run(Native("aji_harness"), new[] { "--input", dummy, "--width", width.ToString(invariant),
                     "--height", height.ToString(invariant), "--frames", "1", "--conf", conf,
                     "--model-dir", Path.Combine(root, "onnx"), "--rife-model-dir", Path.Combine(root, "rife"),
-                    "--trtexec", Native("trtexec"), "--slot", slot.ToString(invariant) },
+                    "--slot", slot.ToString(invariant) }.Concat(trtexec is null ? [] : new[] { "--trtexec", trtexec }),
                     $"build-{res}-{slot}", 1800);
             }
         }
@@ -120,7 +126,7 @@ try
                 // inference whatever [global] reuse_held_frames says and however still the clip is.
                 string vf = "@aji:animejanai:lib=" + Quote(Library("aji")) + ":conf=" + Quote(conf) +
                     ":model-dir=" + Quote(Path.Combine(root, "onnx")) +
-                    ":rife-model-dir=" + Quote(Path.Combine(root, "rife")) + ":trtexec=" + Quote(Native("trtexec")) +
+                    ":rife-model-dir=" + Quote(Path.Combine(root, "rife")) + (trtexec is null ? "" : ":trtexec=" + Quote(trtexec)) +
                     ":stats=" + Quote(Path.Combine(run, tag + ".model.log")) + $":slot={slot}:passthrough=no:reuse-held=no";
                 var playerArgs = new List<string> { "--load-scripts=no",
                     "--config-dir=" + Path.Combine(installRoot, "portable_config"),
@@ -176,7 +182,9 @@ try
                 string? sampleGpu = statsLines
                     .FirstOrDefault(l => l.StartsWith("GPU: ", StringComparison.Ordinal))?[5..].Trim();
                 // Each model step says whether the native kernels ran it (aji v0.29.0+); a TensorRT run
-                // whose log says neither ran TensorRT engines. After aji v0.33.0 that is a line under the
+                // whose log says neither ran TensorRT engines. aji_cuda (the built-in kernels without
+                // TensorRT, libaji v0.35.0+) is built from aji_trt's sources and writes the same lines
+                // (a model it can't run fails, with "native kernels not used" in its step). After aji v0.33.0 that is a line under the
                 // step ("   native kernels: <what>", "   TensorRT (native kernels not used: <why>)");
                 // up to it, a step of its own ("2. Native kernels: <model> (<what>)",
                 // "2. Native kernels not used for <model>: <why>; using TensorRT").

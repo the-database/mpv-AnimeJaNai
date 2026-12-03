@@ -1,0 +1,31 @@
+name: Updater and backend script checks
+on:
+  pull_request:
+    paths:
+      - "AnimeJaNaiUpdater/**"
+      - "BuildMpvUpscale2xAnimeJaNai/mpv-upscale-2x_animejanai/portable_config/scripts/animejanai_backend.lua"
+      - "tests/UpdaterGpu/**"
+      - "tests/updater-regressions/**"
+      - "tests/lua/**"
+      - ".github/workflows/updater-tests.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  updater:
+    # the regression cases' lock checks need Windows sharing semantics
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - run: dotnet run --project tests/UpdaterGpu
+      - run: python tests/updater-regressions/generate.py "${{ runner.temp }}/updater-regressions"
+      - run: dotnet run --project "${{ runner.temp }}/updater-regressions/Checks.csproj"
+  backend-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y luajit
+      - run: luajit tests/lua/animejanai_backend_test.lua

@@ -242,6 +242,120 @@ try
         Check(Production.UserPreserve(manifest).SetEquals(preserve), "The updater reads user_preserve differently");
         Pass("user-preserve-store");
     }
+    {
+        // TensorRT declined before any setup (the installer's --decline tensorrt on a fresh install):
+        // components.json gets the mark alone, so the packs are still inferred from disk and the setup
+        // still counts as not run (RIFE stays preselected); the mark survives the first record.
+        string dir = Path.Combine(root, "declined-fresh");
+        Directory.CreateDirectory(Path.Combine(dir, "animejanai", "rife"));
+        File.WriteAllText(Path.Combine(dir, "animejanai", "rife", "rife.onnx"), "model");
+        var app = new Production(dir, new FixtureHttp());
+        var rife = new Pack("rife", "component-rife.7z", null, 1, ["animejanai/rife/rife.onnx"], "rife");
+        var runtime = new Pack("trt-runtime", "component-trt-runtime.7z", null, 1, ["animejanai/inference/nvinfer_11.dll"], "inference_runtime");
+        var sm86 = new Pack("trt-sm86", "component-trt-sm86.7z", null, 1, ["animejanai/inference/nvinfer_builder_resource_sm86.dll"], "inference_runtime");
+        var index = new PackIndex("3.6.0", [runtime, sm86, rife]);
+        List<string> rec = ["trt-runtime", "trt-sm86"];
+        Check(app.NeverManaged() && app.Declined().Count == 0, "A fresh folder isn't unmanaged and undeclined");
+        app.SetDeclined(true);
+        string file = Path.Combine(dir, "components.json");
+        Check(File.Exists(file) && !File.ReadAllText(file).Contains("installed"), "The decline wrote an installed record");
+        Check(app.Declined().Contains("tensorrt"), "The decline was lost when components.json didn't exist yet");
+        Check(app.NeverManaged(), "A decline alone made the setup count as run");
+        var installed = app.Installed(index);
+        Check(installed.ContainsKey("rife") && installed.Count == 1, "A decline alone stopped the disk inference");
+        Check(app.Preselect(rife, installed, rec), "RIFE isn't preselected on a never-managed install");
+        Check(!app.Preselect(runtime, installed, rec) && !app.Preselect(sm86, installed, rec),
+            "A declined TensorRT's packs are still preselected (the decline is per group, not per pack)");
+        app.WriteInstalled(installed);
+        Check(app.Declined().Contains("tensorrt") && !app.NeverManaged(), "Recording the packs lost the decline");
+        Check(new Production(dir, new FixtureHttp()).Declined().Contains("tensorrt"), "The decline didn't persist");
+        // an explicit install of a TensorRT pack takes it back; then the packs are preselected again
+        app = new Production(dir, new FixtureHttp());
+        app.SetDeclined(false);
+        Check(!app.Declined().Contains("tensorrt") && app.Installed(index).ContainsKey("rife"), "Taking back the decline lost the record");
+        Check(app.Preselect(runtime, installed, rec), "A taken-back decline still leaves TensorRT out");
+        // installed TensorRT: the mark doesn't leave its packs out (they stay current)
+        app.SetDeclined(true);
+        installed["trt-runtime"] = "11.4";
+        Check(app.Preselect(sm86, installed, rec), "A declined mark left out the packs of an installed TensorRT");
+        Pass("tensorrt-declined");
+    }
+    {
+        // a components.json from before the mark reads as it did; taking back a mark on a folder
+        // without a file writes nothing
+        string dir = Path.Combine(root, "declined-legacy"); Directory.CreateDirectory(dir);
+        var app = new Production(dir, new FixtureHttp());
+        app.SetDeclined(false);
+        Check(!File.Exists(Path.Combine(dir, "components.json")), "Taking back nothing wrote components.json");
+        File.WriteAllText(Path.Combine(dir, "components.json"), "{\"installed\":{\"rife\":\"4.25\"}}");
+        Check(app.Declined().Count == 0 && app.Installed(new PackIndex("3.6.0", [])).ContainsKey("rife"),
+            "An older components.json reads differently");
+        Pass("tensorrt-declined-legacy-file");
+    }
+    {
+        // TensorRT declined with a builder pack still installed from before (no runtime): a dependency
+        // bump makes --auto update that pack, which must not take the decline back (only an explicit
+        // --install or --include tensorrt does), nor install the runtime
+        string dir = Path.Combine(root, "declined-auto-bump");
+        Directory.CreateDirectory(Path.Combine(dir, "animejanai", "inference"));
+        Directory.CreateDirectory(Path.Combine(dir, "animejanai", "rife"));
+        File.WriteAllText(Path.Combine(dir, "animejanai", "inference", "nvinfer_builder_resource_sm86.dll"), "11.4");
+        File.WriteAllText(Path.Combine(dir, "animejanai", "rife", "rife.onnx"), "model");
+        File.WriteAllText(Path.Combine(dir, "manifest.json"), "{\"deps\":{\"inference_runtime\":\"11.5\",\"rife\":\"4.25\"}}");
+        File.WriteAllText(Path.Combine(dir, "components.json"),
+            "{\"installed\":{\"trt-sm86\":\"11.4\",\"rife\":\"4.25\"},\"declined\":[\"tensorrt\"]}");
+        var app = new Production(dir, new FixtureHttp())
+        {
+            Index = new PackIndex("", [
+                new Pack("trt-runtime", "component-trt-runtime.7z", "packs/component-trt-runtime.7z", 1, ["animejanai/inference/nvinfer_11.dll"], "inference_runtime"),
+                new Pack("trt-sm86", "component-trt-sm86.7z", "packs/component-trt-sm86.7z", 1, ["animejanai/inference/nvinfer_builder_resource_sm86.dll"], "inference_runtime"),
+                new Pack("rife", "component-rife.7z", "packs/component-rife.7z", 1, ["animejanai/rife/rife.onnx"], "rife")]),
+            Gpus = [new NvidiaGpu("NVIDIA GeForce RTX 3080", 8, 6, "aaa")],
+        };
+        Check(await app.Auto() == 0, "--auto failed");
+        Check(app.Extracted.SequenceEqual(["trt-sm86"]), "--auto installed " + string.Join(", ", app.Extracted) + ", not just the bumped builder pack");
+        var after = new Production(dir, new FixtureHttp());
+        Check(after.Declined().Contains("tensorrt"), "--auto updating a builder pack took the decline back");
+        var installed = after.Installed(app.Index);
+        Check(installed.GetValueOrDefault("trt-sm86") == "11.5" && !installed.ContainsKey("trt-runtime"), "The record after --auto is wrong");
+        // again: nothing to do, still declined
+        app.Extracted.Clear();
+        Check(await app.Auto() == 0 && app.Extracted.Count == 0 && after.Declined().Contains("tensorrt"), "A second --auto changed something");
+        // --auto --include tensorrt takes it back and installs the runtime
+        app.autoInclude.Add("tensorrt");
+        Check(await app.Auto() == 0 && app.Extracted.SequenceEqual(["trt-runtime"]), "--include tensorrt didn't install the runtime");
+        Check(!new Production(dir, new FixtureHttp()).Declined().Contains("tensorrt"), "--include tensorrt didn't take the decline back");
+        Pass("tensorrt-declined-auto-update");
+    }
+    {
+        // the AppImage: its install folder is the read-only image, so components.json (and the mark
+        // AppRun's --no-tensorrt writes) is in the data folder AppRun exports as ANIMEJANAI_ROOT
+        string image = Path.Combine(root, "appimage-image"), data = Path.Combine(root, "appimage-data");
+        Directory.CreateDirectory(image); Directory.CreateDirectory(data);
+        File.WriteAllText(Path.Combine(data, "components.json"), "{\n  \"declined\": [\n    \"tensorrt\"\n  ]\n}\n");
+        Environment.SetEnvironmentVariable("ANIMEJANAI_APPIMAGE", "1");
+        Environment.SetEnvironmentVariable("ANIMEJANAI_ROOT", data);
+        try
+        {
+            var app = new Production(image, new FixtureHttp());
+            Check(app.ComponentsPath == Path.Combine(data, "components.json"), "The AppImage's components.json isn't in its data folder");
+            Check(app.Declined().Contains("tensorrt"), "The updater doesn't see the AppImage's decline");
+            var runtime = new Pack("trt-runtime", "component-trt-runtime.7z", null, 1, ["animejanai/inference/libnvinfer.so.11"], "inference_runtime");
+            Check(!app.Preselect(runtime, app.Installed(new PackIndex("", [runtime])), ["trt-runtime"]),
+                "The AppImage's declined TensorRT is still preselected");
+            app.SetDeclined(false);
+            Check(!File.ReadAllText(Path.Combine(data, "components.json")).Contains("tensorrt") &&
+                  !File.Exists(Path.Combine(image, "components.json")), "Taking the decline back wrote to the wrong place");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ANIMEJANAI_APPIMAGE", null);
+            Environment.SetEnvironmentVariable("ANIMEJANAI_ROOT", null);
+        }
+        Check(new Production(image, new FixtureHttp()).ComponentsPath == Path.Combine(image, "components.json"),
+            "Outside the AppImage components.json moved");
+        Pass("tensorrt-declined-appimage");
+    }
     Console.WriteLine($"Completed {passed} updater regression cases.");
     return 0;
 }

@@ -30,13 +30,15 @@ export function measurementLabel(submission) {
 }
 
 // Which engine ran a TensorRT result: native GPU kernels came in 3.12.0, and the runner records them
-// from 3.12.2 (measurement.native_kernels). Older results all ran TensorRT engines; a 3.12.0/3.12.1
-// result without the flag could be either, so it stays plain "TensorRT".
+// from 3.12.2 (measurement.native_kernels). The catalog stores the CUDA backend (its new name) as
+// "TensorRT"; a result whose models all ran on the built-in CUDA kernels shows as "CUDA". Older results
+// all ran TensorRT engines; a 3.12.0/3.12.1 result without the flag could be either, so it stays plain
+// "TensorRT": a result is only called CUDA when that is known.
 export function backendLabel(submission) {
   const backend = submission.backend || "";
   if (backend !== "TensorRT") return backend;
   const native = submission.measurement?.native_kernels;
-  if (native === true) return "TensorRT backend · native GPU kernels";
+  if (native === true) return "CUDA";
   if (native === false) return "TensorRT engines";
   const [major, minor] = String(submission.app_version || "").split(".").map(Number);
   return Number.isFinite(major) && Number.isFinite(minor) && (major < 3 || (major === 3 && minor < 12))

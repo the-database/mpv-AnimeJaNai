@@ -68,9 +68,9 @@ manifest['deps']['mpvfork'] = args.mpv_repository + '@' + args.mpv_commit
 # so first launch does not require downloading the optional NVIDIA runtime.
 configuration = destination / 'animejanai/animejanai.conf'
 text = configuration.read_text(encoding='utf-8-sig')
-if text.count('backend=TensorRT') != 1:
+if text.count('backend=CUDA') != 1:
     raise ValueError('Unexpected pristine base configuration')
-configuration.write_text(text.replace('backend=TensorRT', 'backend=DirectML', 1), encoding='utf-8')
+configuration.write_text(text.replace('backend=CUDA', 'backend=DirectML', 1), encoding='utf-8')
 
 info = destination / 'build-info'
 info.mkdir(exist_ok=True)

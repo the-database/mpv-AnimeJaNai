@@ -139,7 +139,7 @@ runtime release (`RuntimeTag`, animejanai-inference `runtime-<n>`, pinned by its
   another drive (`aji-runtime move`; the default path becomes a link, so `aji-runtime.json` stays
   valid), or points this copy at a folder the user picks. While the folder is missing (an unplugged
   drive; `location --json` says `available: false`), TensorRT only looks uninstalled:
-  `animejanai_backend.lua` asks `aji-runtime location --json`, keeps `backend=TensorRT` and says so
+  `animejanai_backend.lua` asks `aji-runtime location --json`, keeps `backend=CUDA` and says so
   on the OSD instead of switching to DirectML, and the updater's store changes stop with the same
   message. Engine caches stay next to the ONNX in the install folder.
 
@@ -170,8 +170,12 @@ All three csproj target **net10.0**, and `.github/workflows/deploy.yml` pins
 `dotnet-version: '10.x'` in both legs — keep them in sync after a TFM bump. There is no
 `global.json`.
 
-There is no test suite and no linter configured, except `dotnet run --project tests/UpdaterGpu`
-(the updater's TensorRT GPU rules, `AnimeJaNaiUpdater/GpuSupport.cs`).
+There is no linter configured. The checks: `dotnet run --project tests/UpdaterGpu` (the updater's
+TensorRT GPU rules and TensorRT choice, `AnimeJaNaiUpdater/GpuSupport.cs` + `ComponentChoices.cs`),
+`tests/updater-regressions` (see its README), `luajit tests/lua/animejanai_backend_test.lua` (the
+backend script on made-up PCs), and the benchmark ones in `benchmark-tests.yml`
+(`tests/BenchmarkTiming`, `node --test tests/benchmark-catalog.test.mjs`); `updater-tests.yml` runs
+the first three on pull requests.
 
 See `docs/DEVELOPMENT.md` for the full assembler CLI (`--target`, `--packs`, `--packs-only`)
 and the local-component override env vars, and `docs/RELEASE.md` for the release runbook.
@@ -224,21 +228,34 @@ filter calling the `aji` engine. The chain when a user plays a video:
    "Building TensorRT engine" line the filter writes to the stats log). Engine cache files
    (`*.engine`) are written next to the ONNX in `animejanai/onnx/`; changing TRT settings invalidates
    them (the settings CRC is part of the engine filename).
-6. **Backend** is selected by `[global] backend=` in `animejanai.conf`: `TensorRT` (default; CUDA
-   frames, `hwdec=nvdec`) or `DirectML` (D3D11 frames, `hwdec=d3d11va`; AMD/Intel, or NVIDIA when
-   forced). `scripts/animejanai_backend.lua` aligns mpv's `hwdec` + render API to the configured
-   backend on startup. (`ncnn` is retired and treated as DirectML by the shim.)
-   On Windows it also rewrites a `TensorRT` conf to `backend=DirectML` + `backend_auto_fallback=yes`
-   when TensorRT can't run (no `nvcuda.dll` in System32, only NVIDIA GPUs too old for TensorRT, or
-   no `nvinfer_11.dll`), the same keys the Manager writes, so the Manager switches back once
-   TensorRT is usable. **TensorRT needs compute capability 7.5+** (GeForce RTX 20 / GTX 16 series
-   and newer; the shipped TensorRT 11 on CUDA 13 and aji's kernels start at sm75, and `trt-ptx`
-   can't JIT backwards): the script asks `nvidia-smi --query-gpu=uuid,compute_cap,name` (only while
-   the backend is TensorRT) and treats a PC with only older NVIDIA GPUs like one without an NVIDIA
-   GPU. On Linux, where there is nothing to fall back to, it takes the filter out with an OSD
-   message. Next to a newer GPU, TensorRT is pointed at the newer one (`vulkan-device`). The same
-   threshold is `TRT_MIN_COMPUTE` there, `GpuSupport.TrtMinComputeCapability` in the updater and
-   `trt_min_compute` in `installer/linux/AppRun`; keep them together.
+6. **Backend** is selected by `[global] backend=` in `animejanai.conf`: `CUDA` (default; CUDA
+   frames, `hwdec=nvdec`; `TensorRT`, its old name, `CUDA-Native` and the `TensorRT-RTX` spellings
+   read the same, in any case) or `DirectML` (D3D11 frames, `hwdec=d3d11va`; AMD/Intel, or NVIDIA
+   when forced). CUDA is libaji's built-in CUDA kernels first and TensorRT for the models they can't
+   run; with no TensorRT installed libaji loads `aji_cuda` (the kernels alone). `scripts/animejanai_backend.lua`
+   aligns mpv's `hwdec` + render API to the configured backend on startup. (`ncnn` is retired and
+   treated as DirectML by the shim.)
+   **Which GPUs CUDA runs on depends on what is installed:** compute capability 7.5+ (GeForce RTX 20
+   / GTX 16 series and newer; TensorRT 11 on CUDA 13 starts at sm75, and `trt-ptx` can't JIT
+   backwards) with TensorRT, 8.0+ (RTX 30 and newer) on the built-in kernels alone ("native only":
+   a model they can't run fails; the script logs one info line, no OSD hint). An RTX 20 / GTX 16 GPU
+   without TensorRT needs the TensorRT component. On Windows the script rewrites a CUDA conf to
+   `backend=DirectML` + `backend_auto_fallback=yes` when CUDA can't run (no `nvcuda.dll` in System32,
+   only NVIDIA GPUs too old, or no TensorRT and no GPU the built-in kernels run on), the same keys
+   the Manager writes, so the Manager switches back once CUDA is usable; a `TensorRT-RTX` spelling
+   also gets `backend_auto_fallback_from=TensorRT-RTX` (the Manager restores it and drops the key).
+   It asks `nvidia-smi --query-gpu=uuid,compute_cap,name` (only while the backend is CUDA) and
+   treats a PC with only too-old NVIDIA GPUs like one without an NVIDIA GPU. When it can't tell the
+   GPUs (no nvidia-smi, unreadable output) and `aji_cuda` is there, it doesn't switch: the backend
+   stays, with an OSD hint, libaji reports a GPU the kernels can't run, and the Manager (NVML) is
+   the one that decides, so the two never flap. On Linux, where there
+   is nothing to fall back to, it takes the filter out with an OSD message. Next to a GPU CUDA can't
+   use, it is pointed at one it can (`vulkan-device`). The same thresholds are `TRT_MIN_COMPUTE` /
+   `NATIVE_MIN_COMPUTE` there, `GpuSupport.TrtMinComputeCapability` / `NativeMinComputeCapability`
+   in the updater and `trt_min_compute` / `native_min_compute` in `installer/linux/AppRun`; keep
+   them together. TensorRT is a component, checked by default and uncheckable: the updater's
+   `--decline tensorrt` / `components.json` `declined` (see `docs/DEVELOPMENT.md`); the AppImage's
+   `--no-tensorrt` / `--tensorrt`. Addons still need real TensorRT.
    **GPU choice:** the Manager writes `[global] gpu_tensorrt=<Vulkan device UUID>` and
    `gpu_directml=pci:<bus>:<device>.<function>` (the adapter's PCI slot, which needs the fork's
    `--d3d11-adapter=pci:...`; an adapter name when Windows reports no slot) (absent = Auto); the script sets `vulkan-device` (CUDA

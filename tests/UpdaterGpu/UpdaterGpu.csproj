@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Checks the updater's GPU rules (AnimeJaNaiUpdater/GpuSupport.cs) on made-up GPU lists:
+  <!-- Checks the updater's GPU rules (AnimeJaNaiUpdater/GpuSupport.cs) on made-up GPU lists, and its
+       TensorRT choice (ComponentChoices.cs):
        run it with dotnet run, project tests/UpdaterGpu; it exits nonzero on a failure. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -11,6 +12,7 @@
 
   <ItemGroup>
     <Compile Include="../../AnimeJaNaiUpdater/GpuSupport.cs" Link="GpuSupport.cs" />
+    <Compile Include="../../AnimeJaNaiUpdater/ComponentChoices.cs" Link="ComponentChoices.cs" />
   </ItemGroup>
 
 </Project>

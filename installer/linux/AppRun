@@ -169,6 +169,60 @@ trt_gpu() {
         '$1 ~ /^ *[0-9]+$/ { if ($1 * 10 + $2 >= min) ok = 1 } END { exit !ok }'
 }
 app_path="${APPIMAGE:-$HERE/AppRun}"
+
+# TensorRT is optional where the CUDA backend runs on libaji's built-in CUDA kernels alone
+# (libaji_cuda.so, in the image): an NVIDIA GPU of compute capability 8.0+ (GeForce RTX 30 and
+# newer; the updater's GpuSupport.NativeMinComputeCapability, the Lua's NATIVE_MIN_COMPUTE). RTX 20 /
+# GTX 16 series GPUs need it. Turned down ("declined": ["tensorrt"] in $DATA/components.json, where
+# the updater keeps the mark too: AppRun exports ANIMEJANAI_ROOT=$DATA, and the updater, running from
+# the read-only image, reads and writes its components.json there), it isn't installed while it isn't
+# already (no aji-runtime.json, so AJI_RUNTIME_JSON names no file and libaji runs without the store)
+# and such a GPU is present. Once installed it stays current until --no-tensorrt frees it.
+#   <AppImage> --no-tensorrt   turn it down: it isn't installed, and is freed from the store if it was
+#                              (refused where a GPU needs it: an NVIDIA GPU and none of 8.0+)
+#   <AppImage> --tensorrt      take that back: it installs on the next launch
+native_min_compute=80
+native_gpu() {
+    nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | awk -F. -v min="$native_min_compute" \
+        '$1 ~ /^ *[0-9]+$/ { if ($1 * 10 + $2 >= min) ok = 1 } END { exit !ok }'
+}
+components="$DATA/components.json"
+trt_declined() {
+    [ -f "$components" ] && tr -d ' \t\r\n' < "$components" | grep -q '"declined":\[[^]]*"tensorrt"'
+}
+case "${1:-}" in
+  --no-tensorrt)
+    # An RTX 20 / GTX 16 series GPU (or one whose compute capability the driver doesn't report) needs
+    # TensorRT for CUDA: freeing it there would only fetch it again at the next launch.
+    if trt_gpu && ! native_gpu; then
+        echo "TensorRT stays: this GPU needs TensorRT for CUDA upscaling (the built-in CUDA kernels need a GeForce RTX 30 series or newer GPU)." >&2
+        exit 1
+    fi
+    # the updater keeps the rest of the file; without it, the mark alone
+    if ! { [ -x "$HERE/AnimeJaNaiUpdater" ] && "$HERE/AnimeJaNaiUpdater" --decline tensorrt >/dev/null 2>&1 && trt_declined; }; then
+        printf '{\n  "declined": [\n    "tensorrt"\n  ]\n}\n' > "$components"
+    fi
+    # Always, not only when aji-runtime.json is there: unref waits on the store lock, so a first
+    # install another launch is still running finishes first and is freed too. The mark is written
+    # before, so a launch that hasn't checked it yet doesn't install it again.
+    if [ -x "$HERE/aji-runtime" ]; then
+        if "$HERE/aji-runtime" unref --app-id mpv-animejanai-appimage --app-path "$app_path" >/dev/null; then
+            rm -f "$AJI_RUNTIME_JSON" "$stamp"
+        else
+            echo "warning: couldn't free TensorRT from the pack store; it stays installed" >&2
+        fi
+    fi
+    echo "TensorRT turned down: it isn't installed. Upscaling runs on the built-in CUDA kernels (RTX 30 and newer)."
+    echo "Run with --tensorrt to install it again."
+    exit 0
+    ;;
+  --tensorrt)
+    # drops the mark only (the updater and the line above write one name per line)
+    [ -f "$components" ] && sed -i '/^[[:space:]]*"tensorrt",\{0,1\}[[:space:]]*$/d' "$components"
+    echo "TensorRT installs on the next launch."
+    exit 0
+    ;;
+esac
 # Whether the store's ref for this app names this AppImage and all its packs are
 # there. The ref keeps the packs only while its app_path exists, so a moved or
 # renamed AppImage (AppImageLauncher moves them to ~/Applications) leaves a dead
@@ -186,6 +240,7 @@ ref_current() {
     return 1
 }
 if trt_gpu && [ -x "$HERE/aji-runtime" ] && [ -n "$url" ] && [ -n "$sha" ] &&
+   { [ -f "$AJI_RUNTIME_JSON" ] || ! trt_declined || ! native_gpu; } &&
    { [ ! -f "$AJI_RUNTIME_JSON" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$ver" ] || ! ref_current; }; then
     echo "AnimeJaNai: installing TensorRT into the shared pack store (one-time)..." >&2
     if "$HERE/aji-runtime" ensure --app-id mpv-animejanai-appimage --app-path "$app_path" \
