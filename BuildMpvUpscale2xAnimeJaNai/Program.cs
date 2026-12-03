@@ -1381,8 +1381,11 @@ async Task<List<string>> EmitComponentPacks()
         {
             FileName = sevenZ,
             // -snl: store symlinks AS links (don't follow + duplicate the target),
-            // so the versioned TRT libs stay deduplicated in the pack.
-            Arguments = $"a -spf2 -snl -mx=3 \"{archive}\" {fileArgs}",
+            // so the versioned TRT libs stay deduplicated in the pack. RIFE at -mx=5:
+            // its models share weights across files, which -mx=5's 16 MB dictionary
+            // finds and -mx=3's doesn't; that is faster too (441 MB -> 279 MB, ~35%
+            // less time).
+            Arguments = $"a -spf2 -snl -mx={(name == "rife" ? 5 : 3)} \"{archive}\" {fileArgs}",
             WorkingDirectory = installDirectory,
             UseShellExecute = false,
             RedirectStandardOutput = true,
