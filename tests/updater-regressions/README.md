@@ -23,4 +23,6 @@ and ordinary installations still reject an index from a different release.
 The TensorRT cases cover its declined mark in `components.json`: a decline before any setup, an
 older file, `--auto` updating a builder pack left from before a decline (the mark stays, the runtime
 isn't installed; `--auto` and `--install` run with stand-ins for the download, extraction and GPUs),
-and the AppImage's file in its data folder (`ANIMEJANAI_ROOT`).
+and the AppImage's file in its data folder (`ANIMEJANAI_ROOT`). Others cover TensorRT off by default on
+an RTX 30 series GPU: a fresh `--auto` leaves it out, an RTX 20 series one installs it, an installed one
+stays current, and `--include tensorrt` installs it.

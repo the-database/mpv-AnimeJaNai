@@ -172,7 +172,7 @@ var
   TrtPacks: String;   // comma-separated, detected at wizard start (best-effort)
   TrtSize: String;    // TrtPacks' download size ("2.3 GB"), when known
   NativeGpu: Boolean; // an NVIDIA GPU that runs CUDA without TensorRT (RTX 30 and newer), where
-                      // TensorRT is recommended; otherwise CUDA needs it (RTX 20 / GTX 16 series)
+                      // TensorRT is optional; otherwise CUDA needs it (RTX 20 / GTX 16 series)
   RifePack: String;
   TransactionalInstall: Boolean;
   TrtDeclineDir: String; // the folder ApplyTrtDecline read the declined mark from
@@ -288,13 +288,14 @@ begin
     'this any time from the AnimeJaNai Manager (Ctrl+E in the player).',
     False, False);
 
-  // TensorRT: recommended where the built-in CUDA kernels run (RTX 30 and newer; they can't run
-  // every model), required for CUDA on RTX 20 / GTX 16 series. Checked by default on NVIDIA either way.
+  // TensorRT: optional where the built-in CUDA kernels run (RTX 30 and newer; only custom models
+  // they can't run need it) and unchecked by default there unless the install has it
+  // (TensorRtDefault); required for CUDA on RTX 20 / GTX 16 series, and checked by default.
   if HasNvidia and NativeGpu then
   begin
-    trtLabel := 'TensorRT engines (recommended) - for ' + GpuName + '. Runs the models the built-in CUDA kernels can''t.';
+    trtLabel := 'TensorRT engines (optional) - only needed for custom models the built-in CUDA kernels can''t run';
     if TrtSize <> '' then
-      trtLabel := trtLabel + ' ~' + TrtSize;
+      trtLabel := trtLabel + ' (~' + TrtSize + ')';
   end
   else if HasNvidia then
     trtLabel := 'TensorRT engines - required for NVIDIA upscaling on ' + GpuName +
@@ -308,10 +309,12 @@ begin
   CompPage.Add('RIFE frame interpolation models');
 
   // TensorRT is NVIDIA-only; non-NVIDIA machines use the built-in DirectML
-  // engine (already in the core), so disable and uncheck it there. Unticking it
-  // on an NVIDIA GPU declines TensorRT (see CurStepChanged); an upgrade of an
-  // install that declined it starts unticked (ApplyTrtDecline).
-  CompPage.Values[0] := HasNvidia;
+  // engine (already in the core), so disable and uncheck it there. On RTX 30 and
+  // newer it starts unchecked (an upgrade of an install that has it starts
+  // checked). Unticking it on RTX 20 / GTX 16 series declines TensorRT (see
+  // CurStepChanged); an upgrade of an install that declined it starts unticked
+  // (ApplyTrtDecline).
+  CompPage.Values[0] := HasNvidia and not NativeGpu;
   CompPage.CheckListBox.ItemEnabled[0] := HasNvidia;
 #ifdef InstallerTest
   CompPage.Values[1] := False;
@@ -336,6 +339,22 @@ begin
   StringChangeEx(S, #10, '', True);
 end;
 
+// Whether the install at Dir has TensorRT: in the install folder (recorded in its
+// components.json, or its runtime DLL), or from the pack store.
+function TensorRtInstalledIn(Dir: String): Boolean;
+var
+  S: String;
+begin
+  Result := True;
+  if ReadCompact(Dir + '\components.json', S) and (Pos('"trt-runtime":', S) > 0) then
+    Exit;
+  if FileExists(Dir + '\animejanai\inference\nvinfer_11.dll') then
+    Exit;
+  if ReadCompact(Dir + '\animejanai\inference\aji-runtime.json', S) and (Pos('"trt":"', S) > 0) then
+    Exit;
+  Result := False;
+end;
+
 // Whether TensorRT was turned down in the install at Dir ("declined": ["tensorrt"] in its
 // components.json: this box unticked before, or the Manager) and isn't installed there (the
 // updater's TensorRtChoice.Declined). An upgrade then starts with the box unticked, and a silent
@@ -355,24 +374,28 @@ begin
   p := Pos(']', D);
   if (p = 0) or (Pos('"tensorrt"', Lowercase(Copy(D, 1, p))) = 0) then
     Exit;
-  // installed: in the install folder (recorded, or its runtime DLL), or from the pack store
-  if (Pos('"trt-runtime":', S) > 0) or FileExists(Dir + '\animejanai\inference\nvinfer_11.dll') then
-    Exit;
-  if ReadCompact(Dir + '\animejanai\inference\aji-runtime.json', S) and (Pos('"trt":"', S) > 0) then
-    Exit;
-  Result := True;
+  Result := not TensorRtInstalledIn(Dir);
 end;
 
-// Starts the TensorRT box unticked where the install being upgraded declined it: when the Components
-// page is shown (the folder is chosen by then), and at ssInstall for a silent run, which shows no
-// pages. Once per folder, so the user's own tick stands.
+// The TensorRT box's default for the install at Dir: on an NVIDIA GPU TensorRT can use, checked
+// unless it was declined there; on RTX 30 and newer (NativeGpu), where it's optional, only when the
+// install has it, so an upgrade keeps it and a fresh install leaves it out.
+function TensorRtDefault(Dir: String): Boolean;
+begin
+  Result := HasNvidia and not TrtDeclinedIn(Dir) and ((not NativeGpu) or TensorRtInstalledIn(Dir));
+end;
+
+// Sets the TensorRT box to its default for the install folder (TensorRtDefault): unticked where the
+// install being upgraded declined it, or on RTX 30 and newer where it doesn't have TensorRT. When the
+// Components page is shown (the folder is chosen by then), and at ssInstall for a silent run, which
+// shows no pages. Once per folder, so the user's own tick stands.
 procedure ApplyTrtDecline;
 begin
   if TrtDeclineDir = ExpandConstant('{app}') then
     Exit;
   TrtDeclineDir := ExpandConstant('{app}');
   if HasNvidia then
-    CompPage.Values[0] := not TrtDeclinedIn(TrtDeclineDir);
+    CompPage.Values[0] := TensorRtDefault(TrtDeclineDir);
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -467,8 +490,10 @@ begin
   failed := 0;
   if CompPage.Values[0] and (TrtPacks <> '') then
     failed := failed + InstallPacks(TrtPacks)
-  else if HasNvidia and not CompPage.Values[0] then
-    // TensorRT unticked: remember it, so the Manager's first-run setup and updates don't install it
+  else if HasNvidia and not NativeGpu and not CompPage.Values[0] then
+    // TensorRT unticked where it's on by default (RTX 20 / GTX 16 series): remember it, so the
+    // Manager's first-run setup and updates don't install it. On RTX 30 and newer it's off by
+    // default already.
     Exec(ExpandConstant('{app}\{#UpdaterExe}'), '--decline tensorrt', ExpandConstant('{app}'),
          SW_HIDE, ewWaitUntilTerminated, rc);
   if CompPage.Values[1] and (RifePack <> '') then

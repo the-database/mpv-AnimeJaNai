@@ -56,7 +56,7 @@ public static class GpuSupport
         : nativeAvailable && gpu.NativeCapable ? CudaState.NativeOnly
         : CudaState.NeedsTensorRt;
 
-    // Whether one of these GPUs runs CUDA without TensorRT, where TensorRT is recommended rather than
+    // Whether one of these GPUs runs CUDA without TensorRT, where TensorRT is optional rather than
     // required (this release ships aji_cuda).
     public static bool NativeGpu(IEnumerable<NvidiaGpu> gpus) =>
         gpus.Any(g => StateOf(g, enginesInstalled: false, nativeAvailable: true) == CudaState.NativeOnly);

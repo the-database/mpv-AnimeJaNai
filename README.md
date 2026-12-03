@@ -13,7 +13,7 @@ Join the [**JaNai Discord server**](https://discord.gg/EeFfZUBvxj) to get the la
 ## Usage Instructions
 Ensure your NVIDIA graphics drivers are up to date. Download and extract the [latest release archive](https://github.com/the-database/mpv-AnimeJaNai/releases) of mpv-AnimeJaNai. Open the video player at `mpvnet.exe`. On Linux, download the AppImage or the `linux-x64` archive from the same release instead (NVIDIA GPUs only, since DirectML is Windows-only).
 
-NVIDIA GPUs upscale with the CUDA backend: built-in CUDA kernels first, and TensorRT for the models they can't run. TensorRT is a component, selected by default. On GeForce RTX 30 series and newer GPUs it's recommended, and you can leave it out; on RTX 20 / GTX 16 series GPUs CUDA needs it.
+NVIDIA GPUs upscale with the CUDA backend: built-in CUDA kernels first, and TensorRT for the models they can't run. TensorRT is a component. On GeForce RTX 30 series and newer GPUs it's optional and off by default: the default models all run on the built-in CUDA kernels, so it's only needed for custom models they can't run. You can add it in the installer or later in the AnimeJaNai Manager (`Ctrl+E`) under Components. On RTX 20 / GTX 16 series GPUs CUDA needs it, so it's selected by default.
 
 On Windows, AMD and Intel Arc GPUs upscale with DirectML, which ships with every install. The player switches to it by itself when CUDA can't run on your PC; you can also choose the backend in the AnimeJaNai Manager (`Ctrl+E`).
 

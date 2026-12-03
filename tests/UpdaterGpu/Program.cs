@@ -71,7 +71,7 @@ Check(GpuSupport.StateOf(gtx1080, true, true) == CudaState.TooOld, "GTX 1080: To
 Check(GpuSupport.StateOf(unknown, true, true) == CudaState.Full && GpuSupport.StateOf(unknown, false, true) == CudaState.NeedsTensorRt,
     "unknown compute capability: Full with TensorRT, NeedsTensorRt without");
 Check(GpuSupport.NativeGpu([rtx2080, rtx3080]) && !GpuSupport.NativeGpu([rtx2080, gtx1080]) && !GpuSupport.NativeGpu([unknown]),
-    "an RTX 30+ GPU makes TensorRT recommended rather than required");
+    "an RTX 30+ GPU makes TensorRT optional rather than required");
 Check(GpuSupport.StateOf(rtx5090, false, true) == CudaState.NativeOnly && GpuSupport.StateOf(Gpu("A100", 8, 0), false, true) == CudaState.NativeOnly,
     "8.0 and 12.0 run the built-in kernels");
 
@@ -94,6 +94,20 @@ Check(inc.Contains("trt-sm86") && !exc.Contains("trt-sm86"), "an included pack w
 Check(TensorRtChoice.PackDeclined("trt-sm86", ["tensorrt"], Inst("rife")) && TensorRtChoice.PackDeclined("trt-runtime", ["TensorRT"], Inst()) &&
       !TensorRtChoice.PackDeclined("rife", ["tensorrt"], Inst()) && !TensorRtChoice.PackDeclined("trt-sm86", ["tensorrt"], Inst("trt-runtime")) &&
       !TensorRtChoice.PackDeclined("trt-sm86", [], Inst()), "per pack: every TensorRT pack while the runtime isn't installed");
+// off by default on a GPU that runs the built-in CUDA kernels (RTX 30 and newer): left out until installed
+// or asked for; an installed one stays current
+(inc, exc) = TensorRtChoice.AutoChoices([], [], published, rec, Inst("rife"), [], offByDefault: true);
+Check(Sorted(exc) == "trt-ptx,trt-runtime,trt-sm75,trt-sm86", $"off by default leaves out the whole group: {Sorted(exc)}");
+(inc, exc) = TensorRtChoice.AutoChoices([], [], published, rec, Inst("rife"), [], offByDefault: false);
+Check(exc.Count == 0, "required (RTX 20 / GTX 16 series): nothing left out");
+(inc, exc) = TensorRtChoice.AutoChoices([], [], published, rec, Inst("trt-runtime", "trt-sm86"), [], offByDefault: true);
+Check(exc.Count == 0, "off by default with TensorRT installed: its packs stay current");
+(inc, exc) = TensorRtChoice.AutoChoices(["tensorrt"], [], published, rec, Inst(), [], offByDefault: true);
+Check(Sorted(inc) == "trt-runtime,trt-sm86" && !exc.Overlaps(inc), $"--include tensorrt installs it where it's off by default: {Sorted(inc)}");
+Check(TensorRtChoice.Off([], Inst(), true) && !TensorRtChoice.Off([], Inst("trt-runtime"), true) && !TensorRtChoice.Off([], Inst(), false) &&
+      TensorRtChoice.Off(["tensorrt"], Inst(), false) && TensorRtChoice.PackOff("trt-sm86", [], Inst("rife"), true) &&
+      !TensorRtChoice.PackOff("rife", [], Inst(), true) && !TensorRtChoice.PackOff("trt-sm86", [], Inst("trt-sm86"), true),
+    "Off / PackOff: declined or off by default, until the runtime (or the pack) is installed");
 Check(TensorRtChoice.AutoChange([], ["tensorrt"]) == true && TensorRtChoice.AutoChange(["tensorrt"], []) == false &&
       TensorRtChoice.AutoChange(["trt-sm86"], []) == false && TensorRtChoice.AutoChange(["rife"], ["rife"]) is null,
     "--auto: --exclude tensorrt declines, --include takes it back");

@@ -223,8 +223,8 @@ end
 -- Said once in the log when CUDA runs on the built-in kernels alone (no
 -- TensorRT, a GPU they run on): upscaling works, so there is no OSD hint. The
 -- Manager says the same.
-local NATIVE_ONLY_NOTICE = 'TensorRT isn\'t installed; models the built-in CUDA ' ..
-    'kernels can\'t run will fail. Install it from AnimeJaNai Manager (Ctrl+E) > Components.'
+local NATIVE_ONLY_NOTICE = 'CUDA runs on its built-in kernels. TensorRT is optional, only ' ..
+    'needed for custom models they can\'t run. Add it from AnimeJaNai Manager (Ctrl+E) > Components if you need it.'
 
 -- Component-pack sanity: a slim install (or one slimmed with
 -- AnimeJaNaiUpdater --remove) may lack the pieces the conf asks for.

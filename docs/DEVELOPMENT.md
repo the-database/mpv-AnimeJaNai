@@ -125,10 +125,17 @@ the Inno Setup wizard shells out to for the GPU-aware component picker, parsing 
 `GPU=`, `NVIDIA_TOO_OLD=`, `NVIDIA_NATIVE=`, `TRT_PACKS=`, `TRT_SIZE=`, `RIFE=` lines back out of stdout.
 
 **TensorRT is optional** where the CUDA backend runs on the built-in CUDA kernels alone (`aji_cuda`,
-compute capability 8.0+: GeForce RTX 30 series and newer; `NVIDIA_NATIVE=1`). Turning it down writes
+compute capability 8.0+: GeForce RTX 30 series and newer; `NVIDIA_NATIVE=1`), and **off by default**
+there: `--auto` (the Manager's first-run setup) doesn't install the TensorRT packs while TensorRT
+(`trt-runtime`) isn't installed, unless asked for (`--auto --include tensorrt`, `--install`, the
+Components page); one that's installed stays current. `--components --json` then gives those packs
+`recommended: false`, `optional: true` and `preselect: false`; elsewhere `optional` is false. The setup
+installer starts its TensorRT box unticked there unless the install being upgraded has TensorRT (a
+silent run the same), and AppRun installs it only after `--tensorrt` (`$DATA/.tensorrt-wanted`) or
+when it's already in the store. Turning it down writes
 `"declined": ["tensorrt"]` into `components.json`; `--auto` then leaves out the TensorRT packs that
 aren't installed (a TensorRT already installed stays current). Set by `--decline tensorrt` (the setup
-installer, when its TensorRT box is unticked on an NVIDIA PC), `--auto --exclude tensorrt` and
+installer, when its TensorRT box is unticked on an RTX 20 / GTX 16 series PC), `--auto --exclude tensorrt` and
 `--remove trt-runtime`; cleared only by an explicit `--install` of any `trt-*` pack and `--auto
 --include tensorrt` (`tensorrt` stands for every `trt-*` pack in `--include` / `--exclude`), never by
 `--auto` updating a builder pack left from before the decline. A `components.json` with

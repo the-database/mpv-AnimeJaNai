@@ -80,7 +80,7 @@ class Production
     Dictionary<string, string> ReadInstalledComponents(PackIndex index) => ReadPrivateComponents(index);
     HashSet<string> StoreWanted(PackIndex index) => throw new InvalidOperationException("store mode");
     (int, string) StoreEnsure(PackIndex index, HashSet<string> want, bool check = false) => throw new InvalidOperationException("store mode");
-    Task<int> AutoStoreAsync(PackIndex index, List<string> rec, bool hasNvidia, string gpu) => throw new InvalidOperationException("store mode");
+    Task<int> AutoStoreAsync(PackIndex index, List<string> rec, bool hasNvidia, string gpu, bool native) => throw new InvalidOperationException("store mode");
     Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter? jsonOut = null, StringWriter? notes = null) => Task.CompletedTask;
     static bool DownloadedPackMatches(Pack pack, string archive) => true;
     Task DownloadWithProgress(Asset asset, string dest) => throw new InvalidOperationException("no downloads");
@@ -119,7 +119,8 @@ class Production
     public void SetDeclined(bool? change) => SetTensorRtDeclined(change);
     public HashSet<string> Declined() => ReadDeclined();
     public bool NeverManaged() => ComponentsNeverManaged();
-    public bool Preselect(Pack pack, Dictionary<string, string> installed, List<string> rec) => PreselectPack(pack, installed, rec);
+    public bool Preselect(Pack pack, Dictionary<string, string> installed, List<string> rec, bool native = false) =>
+        PreselectPack(pack, installed, rec, native);
     public static bool Preserved(string rel, HashSet<string> preserve) => IsPreserved(rel, preserve);
     public static HashSet<string> UserPreserve(string manifest) => ReadUserPreserve(manifest);
     public static readonly string[] BuilderUserPreserve = [PRESERVE];
