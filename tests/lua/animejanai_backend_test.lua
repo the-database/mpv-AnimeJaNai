@@ -263,14 +263,22 @@ do
     local r = run({ gpus = RTX3080, native = false })
     check(conf_value(r.conf, 'backend') == 'DirectML', 'RTX 3080 without TensorRT or aji_cuda: DirectML', r.all)
 end
-do
-    local r = run({ gpus = 'not, a gpu line' })
-    check(conf_value(r.conf, 'backend') == 'DirectML' and has(r.osd, 'the TensorRT runtime is not installed'),
-          'compute unknown and no TensorRT: DirectML, as before', r.all)
+-- compute unknown (nvidia-smi output it can't read, or no nvidia-smi) and no TensorRT: nothing is
+-- decided in the script (the Manager reads the GPUs through NVML and switches if it must; switching
+-- here too would flap): CUDA stays, with a hint, and libaji says if the GPU can't run the kernels
+for _, case in ipairs({ { 'not, a gpu line', 'unreadable output' }, { nil, 'no nvidia-smi' } }) do
+    for _, platform in ipairs({ 'windows', 'linux' }) do
+        local r = run({ platform = platform, gpus = case[1] })
+        check(conf_value(r.conf, 'backend') == 'CUDA' and r.props.hwdec == 'nvdec' and #r.commands == 0 and
+              has(r.osd, 'GeForce RTX 20 / GTX 16 series GPUs need it') and not has(r.info, NATIVE_NOTICE),
+              platform .. ', ' .. case[2] .. ', no TensorRT: CUDA stays, with a hint', r.all)
+    end
 end
 do
-    local r = run({ gpus = nil })
-    check(conf_value(r.conf, 'backend') == 'DirectML', 'no nvidia-smi and no TensorRT: DirectML', r.all)
+    -- without the built-in kernels CUDA can't run on any GPU: that is known without the GPUs
+    local r = run({ gpus = nil, native = false })
+    check(conf_value(r.conf, 'backend') == 'DirectML' and has(r.osd, 'the TensorRT runtime is not installed'),
+          'no nvidia-smi, no TensorRT and no aji_cuda: DirectML', r.all)
 end
 do
     local r = run({ gpus = RTX3080, trt = true, nvcuda = false })

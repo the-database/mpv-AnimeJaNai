@@ -229,9 +229,10 @@ local NATIVE_ONLY_NOTICE = 'TensorRT isn\'t installed; models the built-in CUDA 
 -- Component-pack sanity: a slim install (or one slimmed with
 -- AnimeJaNaiUpdater --remove) may lack the pieces the conf asks for.
 -- The filter would fail with a loader error; say what to run instead.
--- backend is 'cuda' for every CUDA spelling; native_only: CUDA runs on the
--- built-in kernels alone here (no TensorRT needed).
-local function check_components(backend, rife_configured, fallback_hint, native_only)
+-- backend is 'cuda' for every CUDA spelling; state: cuda_state()'s, when CUDA
+-- stays ('native': the built-in kernels alone here, no TensorRT needed;
+-- 'unknown': the GPUs aren't known, so the hint can't say this one needs it).
+local function check_components(backend, rife_configured, fallback_hint, state)
     local hints = {}
     if fallback_hint then
         hints[#hints + 1] = fallback_hint
@@ -241,8 +242,11 @@ local function check_components(backend, rife_configured, fallback_hint, native_
             local missing = trt_store_missing()
             if missing then
                 hints[#hints + 1] = store_missing_hint(missing)
-            elseif native_only then
+            elseif state == 'native' then
                 msg.info(NATIVE_ONLY_NOTICE)
+            elseif state == 'unknown' then
+                hints[#hints + 1] = 'TensorRT runtime not installed: GeForce RTX 20 / GTX 16 ' ..
+                    'series GPUs need it for CUDA upscaling - press Ctrl+E to open AnimeJaNai Manager'
             else
                 hints[#hints + 1] = 'TensorRT runtime not installed (needed on this GPU) - ' ..
                     'press Ctrl+E to open AnimeJaNai Manager'
@@ -438,8 +442,13 @@ end
 --                connected): the built-in kernels run what they can, TensorRT
 --                the rest
 --   'native'     no TensorRT, but a GPU the built-in kernels run on
---   'needs-trt'  no TensorRT and no such GPU (also when the GPUs aren't known);
---                the second value is the GPUs that need it, when known
+--   'unknown'    no TensorRT, the built-in kernels present, and the GPUs
+--                aren't known (no nvidia-smi, or output it can't read):
+--                nothing is decided here. The backend stays as configured and
+--                libaji says if the GPU can't run them; the Manager (which
+--                reads the GPUs through NVML) is what switches then.
+--   'needs-trt'  no TensorRT and no GPU the built-in kernels run on; the second
+--                value is the GPUs that need it, when known
 --   'too-old'    only NVIDIA GPUs too old for CUDA upscaling (the second value)
 local function cuda_state()
     local ok, old, needs = cuda_gpus()
@@ -451,6 +460,9 @@ local function cuda_state()
     end
     if ok and #ok > 0 then
         return 'native'
+    end
+    if not ok and cuda_native_available() then
+        return 'unknown'
     end
     return 'needs-trt', needs
 end
@@ -598,12 +610,13 @@ local fallback_hint
 -- DirectML, or the conf couldn't be switched): the filter is taken out at
 -- startup with this message, rather than failing at the engine build.
 local cuda_unavailable
--- CUDA runs on the built-in kernels alone (no TensorRT; a GPU they run on)
-local native_only = false
+-- cuda_state() when CUDA stays: 'native' (the built-in kernels alone) and
+-- 'unknown' (the GPUs aren't known) change check_components' TensorRT hint
+local cuda_run_state
 if backend == 'cuda' and mp.get_property('platform') == 'windows' then
     local ok, why, detail = cuda_usable()
     if ok then
-        native_only = why == 'native'
+        cuda_run_state = why
     elseif switch_conf_to_directml(from_rtx) then
         msg.warn('CUDA can\'t run here (' .. why .. '); switched animejanai.conf to DirectML')
         backend = 'directml'
@@ -622,7 +635,7 @@ if backend == 'cuda' and mp.get_property('platform') == 'windows' then
 elseif backend == 'cuda' then
     -- Linux: CUDA, or Vulkan where the engine has it (libaji_vk.so)
     local state, gpus = cuda_state()
-    native_only = state == 'native'
+    cuda_run_state = state
     if state == 'too-old' then
         cuda_unavailable = too_old_message(gpus) ..
             (exists('animejanai/inference/libaji_vk.so')
@@ -814,4 +827,4 @@ mp.register_event('file-loaded', function()
     end
 end)
 
-check_components(cuda_unavailable and 'none' or backend, rife_configured, fallback_hint, native_only)
+check_components(cuda_unavailable and 'none' or backend, rife_configured, fallback_hint, cuda_run_state)

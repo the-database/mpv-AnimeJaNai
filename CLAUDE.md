@@ -245,7 +245,10 @@ filter calling the `aji` engine. The chain when a user plays a video:
    the Manager writes, so the Manager switches back once CUDA is usable; a `TensorRT-RTX` spelling
    also gets `backend_auto_fallback_from=TensorRT-RTX` (the Manager restores it and drops the key).
    It asks `nvidia-smi --query-gpu=uuid,compute_cap,name` (only while the backend is CUDA) and
-   treats a PC with only too-old NVIDIA GPUs like one without an NVIDIA GPU. On Linux, where there
+   treats a PC with only too-old NVIDIA GPUs like one without an NVIDIA GPU. When it can't tell the
+   GPUs (no nvidia-smi, unreadable output) and `aji_cuda` is there, it doesn't switch: the backend
+   stays, with an OSD hint, libaji reports a GPU the kernels can't run, and the Manager (NVML) is
+   the one that decides, so the two never flap. On Linux, where there
    is nothing to fall back to, it takes the filter out with an OSD message. Next to a GPU CUDA can't
    use, it is pointed at one it can (`vulkan-device`). The same thresholds are `TRT_MIN_COMPUTE` /
    `NATIVE_MIN_COMPUTE` there, `GpuSupport.TrtMinComputeCapability` / `NativeMinComputeCapability`
