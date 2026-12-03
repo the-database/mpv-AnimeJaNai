@@ -24,8 +24,13 @@ methods=[method(s) for s in ('void SyncInputConf()', 'string ReadLocalVersion()'
     'async Task<PackIndex> GetReleasePackIndexAsync()', 'static void EnsureReplaceable(',
     'static bool IsPreserved(', 'static void TryDelete(', 'static HashSet<string> ReadUserPreserve(',
     'static bool IsSetupInstall(', 'static bool SamePath(', 'static StoreRef? ParseOwnRef(',
-    'static StoreLocation? ParseLocation(')]
-for one_line in ('string ReadComponentVersion() =>', 'static string NormalizeRel(', 'string ReleaseDownloadUrl('):
+    'static StoreLocation? ParseLocation(',
+    # components.json and TensorRT's declined mark (outside store mode)
+    'Dictionary<string, string> ReadPrivateComponents(', 'bool PackOnDisk(', 'static string ReadManifestDep(',
+    'void WriteInstalledComponents(', 'void SetTensorRtDeclined(')]
+for one_line in ('string ReadComponentVersion() =>', 'static string NormalizeRel(', 'string ReleaseDownloadUrl(',
+                 'HashSet<string> ReadDeclined() =>', 'bool ComponentsNeverManaged() =>', 'bool PreselectPack(',
+                 'static bool StorePackName('):
     start=source.index(one_line)
     methods.append(source[start:source.index(';',start)+1])
 repo=next(s for s in source.splitlines() if s.startswith('const string Repo ='))
@@ -50,6 +55,8 @@ class Production
     private readonly HttpMessageHandler handler;
     private readonly bool isWinRid;
     private readonly string platformRid;
+    private readonly bool storeMode = false;
+    private bool? tensorRtDeclineChange;
     REPO
     public Production(string root, HttpMessageHandler handler, bool windows = true)
     { installDir=root; this.handler=handler; isWinRid=windows; platformRid=windows ? "win-x64" : "linux-x64"; }
@@ -63,6 +70,12 @@ class Production
     public static bool SetupInstall(string dir, params string[] setupLocations) => IsSetupInstall(dir, setupLocations);
     public static StoreRef? OwnRef(string json, string appPath) => ParseOwnRef(json, appPath);
     public static StoreLocation? Location(string json) => ParseLocation(json);
+    public Dictionary<string, string> Installed(PackIndex index) => ReadPrivateComponents(index);
+    public void WriteInstalled(Dictionary<string, string> installed) => WriteInstalledComponents(installed);
+    public void SetDeclined(bool? change) => SetTensorRtDeclined(change);
+    public HashSet<string> Declined() => ReadDeclined();
+    public bool NeverManaged() => ComponentsNeverManaged();
+    public bool Preselect(Pack pack, Dictionary<string, string> installed, List<string> rec) => PreselectPack(pack, installed, rec);
     public static bool Preserved(string rel, HashSet<string> preserve) => IsPreserved(rel, preserve);
     public static HashSet<string> UserPreserve(string manifest) => ReadUserPreserve(manifest);
     public static readonly string[] BuilderUserPreserve = [PRESERVE];
@@ -76,6 +89,7 @@ class Production
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
   <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><UseAppHost>false</UseAppHost>
   </PropertyGroup>
+  <ItemGroup><Compile Include="CHOICES" Link="ComponentChoices.cs" /></ItemGroup>
 </Project>
-''',encoding='utf-8')
+'''.replace('CHOICES',str(here.parents[1]/'AnimeJaNaiUpdater/ComponentChoices.cs')),encoding='utf-8')
 print(out/'Checks.csproj')

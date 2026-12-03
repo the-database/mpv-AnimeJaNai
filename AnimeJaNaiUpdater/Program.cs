@@ -6,8 +6,14 @@
 //   AnimeJaNaiUpdater.exe --apply        waits for mpv to close, downloads + applies, relaunches mpv
 //   AnimeJaNaiUpdater.exe --components   detect GPU, list installed/available packs + recommendation
 //   AnimeJaNaiUpdater.exe --install X    download + install component pack X
-//   AnimeJaNaiUpdater.exe --remove X     delete component pack X's files
+//   AnimeJaNaiUpdater.exe --remove X     delete component pack X's files (trt-runtime: TensorRT is
+//                                        then declined, see below)
+//   AnimeJaNaiUpdater.exe --decline tensorrt   turn TensorRT down (the setup installer, when its box
+//                                        is unticked): automatic installs leave it out from now on
 //   AnimeJaNaiUpdater.exe --auto         install everything the detected hardware recommends
+//                         [--include <packs>] [--exclude <packs>] also / not these packs; both take
+//                         "tensorrt" for every trt-* pack: --exclude tensorrt also declines it,
+//                         --include tensorrt installs what this hardware needs of it and clears that
 //   AnimeJaNaiUpdater.exe --storage --json            where this copy keeps TensorRT (for the Manager)
 //   AnimeJaNaiUpdater.exe --storage inside|shared|DIR keep it there from now on; the packs move along
 //
@@ -19,6 +25,15 @@
 // release assets. Archives are rooted at the install dir, so extraction is installation;
 // packs.json carries each pack's file list, so removal is deletion. Installed state lives in
 // components.json at the install root (inferred from disk for installs that predate it).
+//
+// TensorRT is optional: the core's built-in CUDA kernels (aji_cuda) run on GeForce RTX 30 and newer
+// without it (a model they can't run fails there), while RTX 20 / GTX 16 series GPUs need it for CUDA.
+// Turning it down ("declined": ["tensorrt"] in components.json) makes --auto leave out the TensorRT
+// packs that aren't installed; the ones that are stay up to date (--auto --exclude tensorrt leaves
+// them all out for that run). Set by --decline tensorrt, --auto --exclude tensorrt and --remove
+// trt-runtime, written before any download; cleared by --install of a trt-* pack and --auto --include
+// tensorrt. A components.json with only the mark records no packs: they're inferred from disk as
+// without one. The rules are ComponentsFile's and TensorRtChoice's (ComponentChoices.cs).
 // Dev override: set ANIMEJANAI_PACKS_DIR to a local directory with packs.json + archives.
 //
 // Shared pack store: when manifest.json pins a shared runtime release ("runtime": its index URL and
@@ -112,6 +127,14 @@ if (!OperatingSystem.IsWindows())
 }
 
 string mode = args.Length > 0 ? args[0].ToLowerInvariant() : "--check";
+// --auto's --include / --exclude (comma-separated packs, or "tensorrt"), and this run's change to
+// TensorRT's declined mark (SetTensorRtDeclined), null for none.
+HashSet<string> AutoList(string flag) => mode == "--auto" && Array.IndexOf(args, flag) is int at and >= 0 && at + 1 < args.Length
+    ? args[at + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase)
+    : [];
+var autoInclude = AutoList("--include");
+var autoExclude = AutoList("--exclude");
+bool? tensorRtDeclineChange = null;
 
 try
 {
@@ -173,6 +196,8 @@ try
         case "--remove":
             DefaultZipStore();
             return RemoveComponent(args.Length > 1 ? args[1] : "");
+        case "--decline":
+            return Decline(args.Length > 1 ? args[1] : "");
         case "--auto":
             DefaultZipStore();
             return await AutoComponentsAsync();
@@ -183,7 +208,7 @@ try
         case "--recommend":
             return await RecommendAsync();
         default:
-            Console.WriteLine("Usage: AnimeJaNaiUpdater.exe [--check|--apply|--components|--install <pack>|--remove <pack>|--auto|--recommend|--storage --json|--storage inside|shared|<folder>]");
+            Console.WriteLine("Usage: AnimeJaNaiUpdater.exe [--check|--apply|--components|--install <pack>|--remove <pack>|--decline tensorrt|--auto [--include|--exclude <packs>]|--recommend|--storage --json|--storage inside|shared|<folder>]");
             return 2;
     }
 }
@@ -1318,17 +1343,13 @@ Dictionary<string, string> ReadInstalledComponents(PackIndex index)
 // What the install folder holds (components.json, else what's on disk), whatever the store has.
 Dictionary<string, string> ReadPrivateComponents(PackIndex index)
 {
-    string path = Path.Combine(installDir, "components.json");
     var installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-    if (File.Exists(path))
+    // a file without "installed" (a decline only) records nothing: inferred, as without one
+    if (ComponentsFile.ReadInstalled(ComponentsFile.TryRead(ComponentsFile.PathIn(installDir))) is { } recorded)
     {
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(path));
-            foreach (var e in doc.RootElement.GetProperty("installed").EnumerateObject())
-            {
-                installed[e.Name] = e.Value.GetString() ?? "";
-            }
+            installed = recorded;
             // A pack put in place by hand (component-rife.7z extracted into the folder) isn't in the
             // record; it counts when the files hash to the published pack's, so Manager shows it
             // installed and --install doesn't download it again. It goes into the record then, so the
@@ -1363,16 +1384,64 @@ Dictionary<string, string> ReadPrivateComponents(PackIndex index)
 }
 
 // In store mode only this release's packs are recorded (the store keeps its own); the file also marks
-// that the hardware setup ran.
+// that the hardware setup ran, and keeps what the user declined.
 void WriteInstalledComponents(Dictionary<string, string> installed)
 {
     if (storeMode)
     {
         installed = installed.Where(kv => !StorePackName(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
     }
-    File.WriteAllText(Path.Combine(installDir, "components.json"),
-        JsonSerializer.Serialize(new { installed },
-            new JsonSerializerOptions { WriteIndented = true }));
+    File.WriteAllText(ComponentsFile.PathIn(installDir), ComponentsFile.Write(installed, ReadDeclined()));
+}
+
+// The components the user turned down (only "tensorrt" so far), with this run's change.
+HashSet<string> ReadDeclined() =>
+    ComponentsFile.WithTensorRt(ComponentsFile.ReadDeclined(ComponentsFile.TryRead(ComponentsFile.PathIn(installDir))),
+                                tensorRtDeclineChange);
+
+// Declines TensorRT (true), or takes that back (false), from now on; null changes nothing. Written at
+// once, before any download, so it holds if one fails. The file's "installed" is kept as it is: a
+// tree without one (no setup yet, or an install from before components.json) gets the mark alone, so
+// its packs are still inferred from disk and its first --auto runs as before.
+void SetTensorRtDeclined(bool? change)
+{
+    if (change is null)
+    {
+        return;
+    }
+    tensorRtDeclineChange = change;
+    var path = ComponentsFile.PathIn(installDir);
+    if (ComponentsFile.WithTensorRtChange(ComponentsFile.TryRead(path), change) is string text)
+    {
+        File.WriteAllText(path, text);
+    }
+}
+
+bool TensorRtDeclined(Dictionary<string, string> installed) => TensorRtChoice.Declined(ReadDeclined(), installed);
+
+// --decline tensorrt: only the mark (the setup installer runs it when its TensorRT box is unticked).
+int Decline(string name)
+{
+    if (!name.Equals(TensorRtChoice.Alias, StringComparison.OrdinalIgnoreCase))
+    {
+        Console.WriteLine("--decline takes: tensorrt");
+        return 2;
+    }
+    SetTensorRtDeclined(true);
+    Console.WriteLine("TensorRT declined: it isn't installed automatically. Install it later from AnimeJaNai Manager > Components.");
+    return 0;
+}
+
+// --auto's --include / --exclude with the "tensorrt" alias expanded and the declined mark applied
+// (TensorRtChoice.AutoChoices); says when the mark leaves TensorRT out.
+(HashSet<string> Include, HashSet<string> Exclude) AutoChoices(PackIndex index, List<string> rec,
+                                                              Dictionary<string, string> installed, bool hasNvidia)
+{
+    if (hasNvidia && TensorRtDeclined(installed))
+    {
+        Console.WriteLine("TensorRT: not selected, so it isn't installed.");
+    }
+    return TensorRtChoice.AutoChoices(autoInclude, autoExclude, index.Packs.Select(p => p.Name), rec, installed, ReadDeclined());
 }
 
 string? PackVersionMismatch(PackIndex index)
@@ -1441,10 +1510,13 @@ static List<NvidiaGpu> ListNvidiaGpus()
 List<string> RecommendedPacks(PackIndex index, List<NvidiaGpu> gpus) =>
     GpuSupport.RecommendedPacks(index.Packs.Select(p => p.Name), gpus);
 
-bool ComponentsNeverManaged() => !File.Exists(Path.Combine(installDir, "components.json"));
+// no components.json recording packs (a decline alone doesn't count)
+bool ComponentsNeverManaged() => !ComponentsFile.SetupRan(installDir);
 
+// A declined TensorRT's packs aren't preselected (the whole group), until its runtime is installed.
 bool PreselectPack(Pack pack, Dictionary<string, string> installed, List<string> rec) =>
-    installed.ContainsKey(pack.Name) || rec.Contains(pack.Name) ||
+    installed.ContainsKey(pack.Name) ||
+    (rec.Contains(pack.Name) && !TensorRtChoice.PackDeclined(pack.Name, ReadDeclined(), installed)) ||
     (pack.Name == "rife" && ComponentsNeverManaged());
 
 async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter? jsonOut = null, StringWriter? notes = null)
@@ -1455,12 +1527,14 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
     var (hasNvidia, sm, gpu) = GpuSupport.Summary(gpus);
     var tooOld = GpuSupport.TooOld(gpus);
     var rec = RecommendedPacks(index, gpus);
+    var declined = ReadDeclined();
     if (json)
     {
         // consumed by the AnimeJaNai Manager GUI; keep keys stable. gpu.nvidia, gpu.sm and gpus
         // cover only the NVIDIA GPUs TensorRT can use: a GPU too old for it (GpuSupport) is in
         // unsupported_gpus instead, so a Manager from before that key treats a PC with only such
-        // GPUs as one without an NVIDIA GPU (DirectML).
+        // GPUs as one without an NVIDIA GPU (DirectML). declined: the components the user turned
+        // down ("tensorrt"); per pack, a TensorRT pack the mark leaves out (the whole group).
         (jsonOut ?? Console.Out).WriteLine(JsonSerializer.Serialize(new
         {
             package_version = index.PackageVersion,
@@ -1472,6 +1546,7 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
             gpus = GpuSupport.Capable(gpus).Where(g => g.Uuid.Length > 0).Select(g => new { name = g.Name, uuid = g.Uuid }),
             // NVIDIA GPUs too old for TensorRT (compute capability below 7.5), which run on DirectML
             unsupported_gpus = tooOld.Select(g => new { name = g.Name, uuid = g.Uuid, compute = g.Compute }),
+            declined = declined.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
             packs = index.Packs.Select(p => new
             {
                 name = p.Name,
@@ -1479,6 +1554,7 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
                 installed = installed.ContainsKey(p.Name),
                 recommended = rec.Contains(p.Name),
                 preselect = PreselectPack(p, installed, rec),
+                declined = TensorRtChoice.PackDeclined(p.Name, declined, installed),
             }),
             // what the updater said while gathering this (e.g. "This release's component packs are
             // unavailable (...)"), one line each; empty when all went well
@@ -1492,7 +1568,9 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
         Console.WriteLine();
     }
     Console.WriteLine(hasNvidia
-        ? $"GPU: {gpu} ({sm}) - TensorRT recommended"
+        ? $"GPU: {gpu} ({sm}) - CUDA, " + (GpuSupport.NativeGpu(gpus)
+            ? "TensorRT recommended (it runs the models the built-in CUDA kernels can't)"
+            : "needs TensorRT on this GPU")
         : tooOld.Count > 0
             ? $"GPU: {GpuSupport.Describe(tooOld)} - " + (OperatingSystem.IsWindows()
                 ? "too old for TensorRT; the DirectML engine (in the core install) runs on it"
@@ -1502,11 +1580,16 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
     {
         Console.WriteLine($"     {GpuSupport.Describe(tooOld)}: too old for TensorRT (compute capability 7.5+ needed), ignored");
     }
+    if (hasNvidia && TensorRtChoice.Declined(declined, installed))
+    {
+        Console.WriteLine("TensorRT: not selected - install it in AnimeJaNai Manager > Components");
+    }
     Console.WriteLine($"Recommended packs: {string.Join(", ", rec)}");
     Console.WriteLine();
     foreach (var pack in index.Packs)
     {
         string state = installed.ContainsKey(pack.Name) ? "installed" :
+                       rec.Contains(pack.Name) && TensorRtChoice.PackDeclined(pack.Name, declined, installed) ? "recommended, not selected" :
                        rec.Contains(pack.Name) ? "RECOMMENDED" :
                        PreselectPack(pack, installed, rec) ? "default on new installs" :
                        "available";
@@ -1569,6 +1652,8 @@ async Task<int> InstallComponentAsync(string name)
         // installed as asked (it may be for another PC), but it won't run here
         Console.WriteLine($"Note: {GpuSupport.TooOldMessage(GpuSupport.TooOld(nv))}, so {pack.Name} won't be used on this PC.");
     }
+    // installing TensorRT on purpose takes back a decline
+    SetTensorRtDeclined(TensorRtChoice.InstallChange(pack.Name));
     if (pack.Store)
     {
         var want = StoreWanted(index);
@@ -1657,7 +1742,7 @@ async Task<int> InstallComponentAsync(string name)
             Extract(archive, staging);
             var state = ReadInstalledComponents(index);
             state[pack.Name] = target != "" ? target : index.PackageVersion;
-            File.WriteAllText(Path.Combine(staging, "components.json"), JsonSerializer.Serialize(new { installed = state }));
+            File.WriteAllText(ComponentsFile.PathIn(staging), ComponentsFile.Write(state, ReadDeclined()));
             await AddonUpdateTransaction.ApplyAsync(staging, installDir, new HashSet<string>(), component: true);
         }
         finally
@@ -1690,6 +1775,9 @@ int RemoveComponent(string name)
         Console.WriteLine($"Unknown pack '{name}'. Available: {string.Join(", ", index.Packs.Select(p => p.Name))}");
         return 2;
     }
+    // removing TensorRT's runtime turns TensorRT down: the next --auto (an update) doesn't bring it
+    // back. Recorded with the removal (not when it fails).
+    var removeChange = TensorRtChoice.RemoveChange(pack.Name);
     if (pack.Store)
     {
         var want = StoreWanted(index);
@@ -1697,6 +1785,7 @@ int RemoveComponent(string name)
         int rc = want.Count == 0 ? StoreUnref() : StoreEnsure(index, want).Item1;
         if (rc == 0)
         {
+            tensorRtDeclineChange = removeChange ?? tensorRtDeclineChange;
             WriteInstalledComponents(ReadInstalledComponents(index));
             Console.WriteLine($"{pack.Name} removed. Engine caches and models you added are untouched.");
         }
@@ -1709,7 +1798,8 @@ int RemoveComponent(string name)
         {
             Directory.CreateDirectory(staging);
             var state = ReadInstalledComponents(index); state.Remove(pack.Name);
-            File.WriteAllText(Path.Combine(staging, "components.json"), JsonSerializer.Serialize(new { installed = state }));
+            tensorRtDeclineChange = removeChange ?? tensorRtDeclineChange;
+            File.WriteAllText(ComponentsFile.PathIn(staging), ComponentsFile.Write(state, ReadDeclined()));
             AddonUpdateTransaction.ApplyAsync(staging, installDir, new HashSet<string>(), component: true,
                 removals: pack.Files.Select(f => f.Replace('\\', '/'))).GetAwaiter().GetResult();
         }
@@ -1732,6 +1822,7 @@ int RemoveComponent(string name)
     }
     var installed = ReadInstalledComponents(index);
     installed.Remove(pack.Name);
+    tensorRtDeclineChange = removeChange ?? tensorRtDeclineChange;
     WriteInstalledComponents(installed);
     Console.WriteLine($"{pack.Name} removed ({gone} files). Engine caches and models you added are untouched.");
     return 0;
@@ -1743,17 +1834,20 @@ async Task<int> AutoComponentsAsync()
     var gpus = ListNvidiaGpus();
     var (hasNvidia, _, gpu) = GpuSupport.Summary(gpus);
     var rec = RecommendedPacks(index, gpus);
+    // --exclude tensorrt declines it, --include of it takes that back
+    SetTensorRtDeclined(TensorRtChoice.AutoChange(autoInclude, autoExclude));
     if (storeMode)
     {
         return await AutoStoreAsync(index, rec, hasNvidia, gpu);
     }
     var installed = ReadInstalledComponents(index);
+    var (include, exclude) = AutoChoices(index, rec, installed, hasNvidia);
     // "Needs installing" is not just "absent": a pack already recorded as installed is stale when
     // the dep that governs it moved (a TensorRT/RIFE bump) or when its files on disk are not this
     // pack's content. Without this, --auto reports "everything is installed" after an upgrade and
     // the old runtime is kept forever; InstallComponentAsync re-checks and still skips genuine no-ops.
     var missing = index.Packs
-        .Where(p => PreselectPack(p, installed, rec))
+        .Where(p => (PreselectPack(p, installed, rec) || include.Contains(p.Name)) && !exclude.Contains(p.Name))
         .Where(p => !installed.TryGetValue(p.Name, out var recorded) ||
                     (p.Dep is not null && ReadManifestDep(localManifest, p.Dep) is string t &&
                      t != "" && recorded != t) ||
@@ -1787,16 +1881,25 @@ async Task<int> RecommendAsync()
     var gpus = ListNvidiaGpus();
     var (hasNvidia, _, gpu) = GpuSupport.Summary(gpus);
     // NVIDIA=1 only for a GPU TensorRT can use; NVIDIA_TOO_OLD names the NVIDIA GPUs too old for it
-    // (the installer says why TensorRT is off)
+    // (the installer says why TensorRT is off); NVIDIA_NATIVE=1: one runs CUDA without TensorRT (RTX
+    // 30 and newer), where TensorRT is recommended rather than required
     Console.WriteLine($"NVIDIA={(hasNvidia ? 1 : 0)}");
     Console.WriteLine($"GPU={gpu}");
     Console.WriteLine($"NVIDIA_TOO_OLD={GpuSupport.Describe(GpuSupport.TooOld(gpus))}");
+    Console.WriteLine($"NVIDIA_NATIVE={(GpuSupport.NativeGpu(gpus) ? 1 : 0)}");
     string trtPacks = "";
+    string trtSize = "";
     string rife = "rife";
     try
     {
         var index = await GetPackIndexAsync();
-        trtPacks = string.Join(",", RecommendedPacks(index, gpus));
+        var rec = RecommendedPacks(index, gpus);
+        trtPacks = string.Join(",", rec);
+        long bytes = index.Packs.Where(p => rec.Contains(p.Name)).Sum(p => p.Bytes);
+        if (bytes > 0)
+        {
+            trtSize = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{bytes / 1e9:0.0} GB");
+        }
         if (!index.Packs.Any(p => p.Name == "rife"))
         {
             rife = "";
@@ -1809,6 +1912,8 @@ async Task<int> RecommendAsync()
         // time (when network is needed anyway to download them).
     }
     Console.WriteLine($"TRT_PACKS={trtPacks}");
+    // the download size of TRT_PACKS ("2.3 GB"), for the label
+    Console.WriteLine($"TRT_SIZE={trtSize}");
     Console.WriteLine($"RIFE={rife}");
     return 0;
 }
@@ -2427,9 +2532,8 @@ int StorageSwitch(string choice)
         return Fail(error ?? $"aji-runtime exited with {rc}; nothing was moved.");
     }
     // as StoreEnsure leaves it: components.json records only this release's packs (it also marks that the
-    // hardware setup ran, so it isn't created here)
-    string componentsJson = Path.Combine(installDir, "components.json");
-    if (File.Exists(componentsJson))
+    // hardware setup ran, so it isn't created here, nor written where it holds only a decline)
+    if (ComponentsFile.SetupRan(installDir))
     {
         WriteInstalledComponents(ReadPrivateComponents(new PackIndex("", [])));
     }
@@ -2446,13 +2550,15 @@ static TextWriter Utf8Writer(Stream stream) =>
 async Task<int> AutoStoreAsync(PackIndex index, List<string> rec, bool hasNvidia, string gpu)
 {
     var installed = ReadInstalledComponents(index);
+    var (include, exclude) = AutoChoices(index, rec, installed, hasNvidia);
     var storeWant = StoreWanted(index);
-    foreach (var p in index.Packs.Where(p => p.Store && rec.Contains(p.Name)))
+    // what the store holds for this copy stays (an excluded one just isn't added)
+    foreach (var p in index.Packs.Where(p => p.Store && (PreselectPack(p, installed, rec) || include.Contains(p.Name)) && !exclude.Contains(p.Name)))
     {
         storeWant.Add(p.Name);
     }
     var ownMissing = index.Packs
-        .Where(p => !p.Store && PreselectPack(p, installed, rec))
+        .Where(p => !p.Store && (PreselectPack(p, installed, rec) || include.Contains(p.Name)) && !exclude.Contains(p.Name))
         .Where(p => !installed.TryGetValue(p.Name, out var recorded) ||
                     (p.Dep is not null && ReadManifestDep(localManifest, p.Dep) is string t && t != "" && recorded != t) ||
                     !PackContentMatches(p))
