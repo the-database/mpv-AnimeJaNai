@@ -90,12 +90,12 @@ const string AjiRuntimeRepo       = "the-database/aji-runtime";
 const string AjiRuntimeVersion    = "v0.3.0";
 const string AjiRuntimeSha256Win   = "f25b32c9f02e8227a7c33b63e55c88d43de7ec8d1b876f9199169050f17b85b4";
 const string AjiRuntimeSha256Linux = "9de51f674534a6b38b8317852b066048aaf4be47e001646fa92197e93a38cc2a";
-const string AjiVersion           = "v0.35.0";      // github.com/the-database/animejanai-inference release tag (built against TensorRT 11.4; aji ABI v9; "GPU:" line in the stats log; loads TensorRT from the shared pack store through aji-runtime.json; native kernels for SPAN/Compact, RIFE and TemporalFix on sm_80+, [global] native=off disables)
+const string AjiVersion           = "v0.35.1";      // github.com/the-database/animejanai-inference release tag (built against TensorRT 11.4; aji ABI v9; "GPU:" line in the stats log; loads TensorRT from the shared pack store through aji-runtime.json; native kernels for SPAN/Compact, RIFE and TemporalFix on sm_80+, [global] native=off disables)
 // The SHA-256s of the release assets the build downloads (aji-windows-x64.zip, aji-linux-x64.tar.zst),
 // like every GitHub-hosted pin below: computed from the downloaded file by scripts/bump_pins.py (which
 // cross-checks GitHub's recorded digest) and enforced on every build.
-const string AjiSha256Win         = "c309752a1943ef7b582f665f3a48cf74aaa67d8fc22d844f03bc72cc452f8a92";
-const string AjiSha256Linux       = "5245238c42a2d5b97cf74c4262cdc8b2a76bbc7dd65536cb3352918eb23fab91";
+const string AjiSha256Win         = "e113f45eb0d651941aa2c949f06954613dcc0a948227951467b9d54a8d47fed7";
+const string AjiSha256Linux       = "6ce40819618e79ff461e4d2305406993ec9ecb25fb97f62999bbb263e7607c0e";
 
 // 7-Zip "extra" (Windows) / linux-x64 standalone console, from the
 // github.com/ip7z/7zip release (7-zip.org no longer hosts every version).
@@ -142,7 +142,7 @@ const string MpvForkNativeMetadataSha256 = "e4c506afa6bcd07ce0dc1ebf2b8b4772b76f
 // The commits of the ManagerVersion/AjiVersion releases above, recorded in
 // addon-package.json (bump_pins.py sets them with those pins).
 const string AddonManagerSource = "c4a76d131f0fc6640a9f1d503636bbbea2eb92d8";   // AnimeJaNaiManager 0.15.4
-const string AddonInferenceSource = "83a63825664df375a283a9161e4c8bc5811cb687"; // animejanai-inference v0.35.0
+const string AddonInferenceSource = "db68893e0ef5d3a42aa722ae584cd314d506f85a"; // animejanai-inference v0.35.1
 // Linux mpv bundle: a github.com/the-database/mpv release asset (tar.zst).
 // Overridable via MPV_LINUX_LOCAL (a local meson build dir, e.g. ~/src/mpv/build).
 // Same master commit as the Windows pin above (19c0fcf895). The Linux workflow
