@@ -100,9 +100,13 @@ test("native GPU kernels are recorded for TensorRT and labeled in the catalog", 
   for (const s of [flagged("yes"), flagged(true, { backend: "DirectML", gpu: "AMD Radeon RX 7600" })])
     assert.equal((await submit(s)).status, 400);
   assert.equal(records.length, 2);
-  assert.equal(backendLabel(records[0]), "TensorRT backend · native GPU kernels");
+  assert.equal(backendLabel(records[0]), "CUDA", "Every model on the built-in CUDA kernels shows as CUDA.");
+  assert.equal(records[0].backend, "TensorRT", "The stored backend stays TensorRT.");
   assert.equal(backendLabel(records[1]), "TensorRT engines");
   assert.equal(backendLabel({ ...base, app_version: "3.9.0" }), "TensorRT engines", "Before 3.12.0 there were no native kernels.");
   assert.equal(backendLabel({ ...base, app_version: "3.12.1" }), "TensorRT", "Unflagged 3.12.x results could be either.");
   assert.equal(backendLabel({ ...base, backend: "DirectML" }), "DirectML");
+  assert.equal(backendLabel({ ...pipeline, app_version: "4.0.0" }), "TensorRT", "Unknown kernels keep TensorRT.");
+  // the proxy still files a CUDA run as TensorRT: it accepts no "CUDA" backend
+  assert.equal((await submit({ ...flagged(true), backend: "CUDA" })).status, 400);
 });
