@@ -1,0 +1,43 @@
+{
+  "schema": 2,
+  "measurement": {
+    "method": "mpv-output-trace-v2",
+    "mode": "native-display",
+    "output_resolution": "2560x1440",
+    "display_hz": 260.002,
+    "native_kernels": true
+  },
+  "id": "b7d42c34-7160-412c-acfe-52d28baa22fc",
+  "submitted_at": "2026-12-04T18:49:47.652Z",
+  "app_version": "3.13.0",
+  "backend": "TensorRT",
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "vram_mb": 16311,
+  "gpu_power_w": 198,
+  "cpu": "AMD Ryzen 5 7600 6-Core Processor",
+  "cpu_mhz": 3801,
+  "cpu_cores": 6,
+  "cpu_threads": 12,
+  "ram_mb": 16038,
+  "ram_speed_mhz": 6000,
+  "os": "Microsoft Windows 10.0.26300",
+  "driver": "32.0.16.2135",
+  "results": {
+    "Balanced": {
+      "480x360": 418.82,
+      "640x480": 306.5,
+      "768x576": 241.99,
+      "1280x720": 149.81,
+      "1920x1080": 70.45
+    },
+    "Performance": {
+      "480x360": 568.29,
+      "640x480": 477.38,
+      "768x576": 394.4,
+      "1280x720": 297.46,
+      "1920x1080": 140.93
+    }
+  },
+  "submitted_by": "",
+  "note": ""
+}
