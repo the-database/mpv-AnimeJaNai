@@ -1,0 +1,42 @@
+{
+  "schema": 2,
+  "measurement": {
+    "method": "mpv-output-trace-v2",
+    "mode": "native-display",
+    "output_resolution": "3840x2160",
+    "display_hz": 165
+  },
+  "id": "eaec3fb8-535e-4d60-9267-6d90a9f65b62",
+  "submitted_at": "2026-12-06T00:51:42.429Z",
+  "app_version": "3.12.6",
+  "backend": "DirectML",
+  "gpu": "AMD Radeon RX 9070 XT",
+  "vram_mb": 16191,
+  "gpu_power_w": 304,
+  "cpu": "AMD Ryzen 7 9850X3D 8-Core Processor",
+  "cpu_mhz": 4700,
+  "cpu_cores": 8,
+  "cpu_threads": 16,
+  "ram_mb": 31894,
+  "ram_speed_mhz": 6000,
+  "os": "Microsoft Windows 10.0.26300",
+  "driver": "32.0.32029.2010",
+  "results": {
+    "Balanced": {
+      "480x360": 330.05,
+      "640x480": 329.97,
+      "768x576": 316.84,
+      "1280x720": 144.41,
+      "1920x1080": 57.6
+    },
+    "Performance": {
+      "480x360": 329.8,
+      "640x480": 329.88,
+      "768x576": 329.68,
+      "1280x720": 261.94,
+      "1920x1080": 108.82
+    }
+  },
+  "submitted_by": "Ruse",
+  "note": ""
+}
