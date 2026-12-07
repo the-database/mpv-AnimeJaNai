@@ -1,0 +1,43 @@
+{
+  "schema": 2,
+  "measurement": {
+    "method": "mpv-output-trace-v2",
+    "mode": "native-display",
+    "output_resolution": "2560x1440",
+    "display_hz": 359.979,
+    "native_kernels": true
+  },
+  "id": "391c06f0-5664-4976-a02c-aeeb703b17af",
+  "submitted_at": "2026-12-07T20:40:30.635Z",
+  "app_version": "3.13.0",
+  "backend": "TensorRT",
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "vram_mb": 16376,
+  "gpu_power_w": 320,
+  "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+  "cpu_mhz": 4201,
+  "cpu_cores": 8,
+  "cpu_threads": 16,
+  "ram_mb": 32343,
+  "ram_speed_mhz": 6000,
+  "os": "Microsoft Windows 10.0.26300",
+  "driver": "32.0.16.2101",
+  "results": {
+    "Balanced": {
+      "480x360": 499.19,
+      "640x480": 407.87,
+      "768x576": 334.47,
+      "1280x720": 231.16,
+      "1920x1080": 115.59
+    },
+    "Performance": {
+      "480x360": 659.56,
+      "640x480": 577.92,
+      "768x576": 493.2,
+      "1280x720": 417.53,
+      "1920x1080": 209.16
+    }
+  },
+  "submitted_by": "",
+  "note": ""
+}
