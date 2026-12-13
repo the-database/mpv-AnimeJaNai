@@ -1,12 +1,32 @@
 using AnimeJaNai.Addons;
 using AnimeJaNai.Addons.Management;
 using AnimeJaNai.Updates;
+using System.IO.Compression;
 using System.Text.Json.Nodes;
 
 internal static partial class Checks
 {
     private static async Task ReleaseSupportChecks()
     {
+        await Test("Windows inference archives supply both observation DLLs or neither", () =>
+        {
+            string[] Libraries(params string[] names)
+            {
+                using var data = new MemoryStream();
+                using (var zip = new ZipArchive(data, ZipArchiveMode.Create, leaveOpen: true))
+                    foreach (string name in names)
+                        using (var file = zip.CreateEntry(name).Open()) file.WriteByte(1);
+                data.Position = 0;
+                using var archive = new ZipArchive(data, ZipArchiveMode.Read);
+                return AddonRelease.AnalysisLibraries(archive);
+            }
+            True(Libraries().Length == 0);
+            bool rejected = false;
+            try { Libraries("aji_analysis.dll"); } catch (InvalidDataException) { rejected = true; }
+            True(rejected, "Incomplete observer pair accepted");
+            True(Libraries("aji_analysis.dll", "aji_analysis_trt.dll").Length == 2);
+            return Task.CompletedTask;
+        });
         await Test("Release support cannot replace pinned core files or configuration", () =>
         {
             string bundle = Area();

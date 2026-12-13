@@ -544,7 +544,12 @@ async Task InstallAji()
     }
 
     if (plat.IsWindows)
+    {
+        // Include the same observer DLLs in full installs and update overlays.
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(targetPath))
+            plat = plat with { AjiLibs = [.. plat.AjiLibs, .. AddonRelease.AnalysisLibraries(archive)] };
         ExtractZip(targetPath, inferencePath, (double progress) => { });
+    }
     else
         await RunProcess("tar", $"--zstd -xf \"{targetPath}\" -C \"{inferencePath}\"");
 
@@ -923,7 +928,7 @@ void WriteThirdPartyNotices()
         : "These files are obtained from NVIDIA's TensorRT and CUDA Linux packages,\n" +
           "        redistributed under the same terms. " + trtAck;
     var ajiNames = plat.IsWindows
-        ? "aji.dll / aji_trt.dll / aji_cuda.dll / aji_dml.dll / aji_harness.exe / aji_kernel_test.exe"
+        ? string.Join(" / ", plat.AjiLibs.Concat(plat.AjiTools))
         : "libaji.so / libaji_trt.so / libaji_cuda.so / aji_harness / aji_kernel_test";
     var dmlBlock = plat.IsWindows
         ? "\n        ONNX Runtime (onnxruntime.dll), (c) Microsoft Corporation,\n" +

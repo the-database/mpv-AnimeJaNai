@@ -14,6 +14,17 @@ internal static class AddonRelease
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
+    internal static string[] AnalysisLibraries(System.IO.Compression.ZipArchive archive)
+    {
+        // Older inference releases and AJI_BUILD_ANALYSIS=OFF omit both.
+        string[] names = ["aji_analysis.dll", "aji_analysis_trt.dll"];
+        if (names.All(name => archive.GetEntry(name) is null)) return [];
+        foreach (string name in names)
+            if (archive.GetEntry(name) is not { Length: > 0 })
+                throw new InvalidDataException("Incomplete inference observer package. Missing or empty " + name);
+        return names;
+    }
+
     internal static JsonObject ReadNative(string path)
     {
         var record = JsonNode.Parse(File.ReadAllText(path))!.AsObject();

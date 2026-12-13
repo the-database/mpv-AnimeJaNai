@@ -173,10 +173,10 @@ def assemble(args):
         sources["inference"] = commit
         names = ["aji.dll", "aji_dml.dll", "aji_trt.dll", "aji_cuda.dll"]
         if record.get("privatePlayerAnalysisAbi") == 1:
-            names.append("aji_analysis.dll")
+            names.extend(["aji_analysis.dll", "aji_analysis_trt.dll"])
         for name in names:
             path = args.inference_directory / name
-            if not path.is_file():
+            if not path.is_file() or not path.stat().st_size:
                 raise ValueError("Incomplete inference build: " + name)
             inference_paths.append(path)
     for name in ("main", "manager", "mpv", "winbuild"):
