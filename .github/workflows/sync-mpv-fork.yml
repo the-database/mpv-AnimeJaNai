@@ -1,0 +1,86 @@
+name: Sync mpv fork
+
+# Keeps the-database/mpv's master current with mpv-player/mpv while preserving
+# the fork's own commits: a merge, never a rebase, like GitHub's "Sync fork"
+# button on a diverged fork.
+#
+# This runs here instead of in the fork because GitHub disables workflows on
+# forks of public repositories from time to time, which silently stopped the
+# fork's own nightly sync.
+#
+# Pushes with the MPV_SYNC_TOKEN secret: a fine-grained PAT on the-database/mpv
+# only, with Contents and Workflows read/write. Workflows access lets the merge
+# bring in upstream changes to .github/workflows, and a PAT push (unlike one by
+# GITHUB_TOKEN) starts the fork's CI on master.
+#
+# A conflict fails the run with the conflicting files in the run's summary.
+# Resolve it by hand in the fork as a merge commit.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'   # 06:17 UTC nightly
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-mpv-fork
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the token
+        env:
+          HAS_PAT: ${{ secrets.MPV_SYNC_TOKEN != '' }}
+        run: |
+          if [ "$HAS_PAT" != true ]; then
+            echo "::error::Set the MPV_SYNC_TOKEN secret (see this file's header)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6
+        with:
+          repository: the-database/mpv
+          ref: master
+          fetch-depth: 0   # full history required for a real merge
+          token: ${{ secrets.MPV_SYNC_TOKEN }}
+
+      - name: Configure identity
+        run: |
+          git config user.name  "the-database"
+          git config user.email "25811902+the-database@users.noreply.github.com"
+
+      - name: Merge upstream
+        run: |
+          git remote add upstream https://github.com/mpv-player/mpv.git
+          git fetch upstream master
+          behind=$(git rev-list --count HEAD..upstream/master)
+          if [ "$behind" -eq 0 ]; then
+            echo "Already up to date with upstream." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! git merge -m "Merge branch 'mpv-player:master' into master" upstream/master; then
+            files="$(git diff --name-only --diff-filter=U)"
+            git merge --abort
+            {
+              echo "## Upstream sync conflict"
+              echo
+              echo "Merging $behind upstream commits into the-database/mpv conflicts in:"
+              echo
+              echo '```'
+              echo "$files"
+              echo '```'
+              echo
+              echo "Resolve it by hand in the fork as a merge commit (never a rebase or squash):"
+              echo
+              echo '```'
+              echo "git fetch upstream && git merge upstream/master"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            while read -r f; do echo "::error file=$f::upstream merge conflict"; done <<< "$files"
+            exit 1
+          fi
+          git push origin master
+          echo "Merged $behind upstream commits into the-database/mpv master." | tee -a "$GITHUB_STEP_SUMMARY"
