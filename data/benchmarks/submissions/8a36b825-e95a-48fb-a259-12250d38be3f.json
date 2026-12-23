@@ -1,0 +1,42 @@
+{
+  "schema": 2,
+  "measurement": {
+    "method": "mpv-output-trace-v2",
+    "mode": "native-display",
+    "output_resolution": "3840x2160",
+    "display_hz": 240
+  },
+  "id": "8a36b825-e95a-48fb-a259-12250d38be3f",
+  "submitted_at": "2026-12-23T20:45:19.299Z",
+  "app_version": "3.13.0",
+  "backend": "DirectML",
+  "gpu": "AMD Radeon RX 6800",
+  "vram_mb": 16338,
+  "gpu_power_w": 250,
+  "cpu": "AMD Ryzen 9 5900X 12-Core Processor",
+  "cpu_mhz": 4001,
+  "cpu_cores": 12,
+  "cpu_threads": 24,
+  "ram_mb": 65448,
+  "ram_speed_mhz": 3200,
+  "os": "Microsoft Windows 10.0.26300",
+  "driver": "32.0.21045.35002",
+  "results": {
+    "Balanced": {
+      "480x360": 221.45,
+      "640x480": 151.42,
+      "768x576": 113.98,
+      "1280x720": 59.62,
+      "1920x1080": 27.29
+    },
+    "Performance": {
+      "480x360": 239.55,
+      "640x480": 228.56,
+      "768x576": 176.78,
+      "1280x720": 96.88,
+      "1920x1080": 49.54
+    }
+  },
+  "submitted_by": "camdacannon",
+  "note": ""
+}
