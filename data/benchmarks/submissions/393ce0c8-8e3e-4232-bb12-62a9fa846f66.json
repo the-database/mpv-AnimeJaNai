@@ -1,0 +1,42 @@
+{
+  "schema": 2,
+  "measurement": {
+    "method": "mpv-output-trace-v2",
+    "mode": "native-display",
+    "output_resolution": "3840x2160",
+    "display_hz": 160
+  },
+  "id": "393ce0c8-8e3e-4232-bb12-62a9fa846f66",
+  "submitted_at": "2026-12-25T06:15:51.247Z",
+  "app_version": "3.13.0",
+  "backend": "DirectML",
+  "gpu": "AMD Radeon RX 9070",
+  "vram_mb": 16191,
+  "gpu_power_w": 220,
+  "cpu": "AMD Ryzen 5 7600 6-Core Processor",
+  "cpu_mhz": 3801,
+  "cpu_cores": 6,
+  "cpu_threads": 12,
+  "ram_mb": 31622,
+  "ram_speed_mhz": 5200,
+  "os": "Microsoft Windows 10.0.26100",
+  "driver": "32.0.32031.5009",
+  "results": {
+    "Balanced": {
+      "480x360": 317.8,
+      "640x480": 314.25,
+      "768x576": 255.06,
+      "1280x720": 118.54,
+      "1920x1080": 52.98
+    },
+    "Performance": {
+      "480x360": 317.82,
+      "640x480": 316.99,
+      "768x576": 317.11,
+      "1280x720": 209.84,
+      "1920x1080": 99.87
+    }
+  },
+  "submitted_by": "",
+  "note": ""
+}
