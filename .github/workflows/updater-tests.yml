@@ -16,7 +16,7 @@ jobs:
     # the regression cases' lock checks need Windows sharing semantics
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: "10.0.x"
@@ -26,6 +26,6 @@ jobs:
   backend-script:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y luajit
       - run: luajit tests/lua/animejanai_backend_test.lua
